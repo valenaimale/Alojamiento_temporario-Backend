@@ -115,6 +115,7 @@ class Router {
         $this->register('GET@/unidades/datos', 'UnidadesController@datos');
         $this->register('POST@/unidades/editar', 'UnidadesController@editar');
         $this->register('POST@/unidades/deposito', 'UnidadesController@deposito');
+        $this->register('POST@/unidades/fotos/firma', 'FotosUnidadController@firma');
         $this->register('POST@/unidades/fotos/agregar', 'FotosUnidadController@agregar');
         $this->register('POST@/unidades/fotos/quitar', 'FotosUnidadController@quitar');
         $this->register('POST@/unidades/fotos/principal', 'FotosUnidadController@principal');

@@ -10,10 +10,10 @@ final class FotosUnidadTest extends CasoDeIntegracion
 {
     private const PREFIJO = 'https://res.cloudinary.com/ynclnyuh/image/upload/';
 
-    //Una URL de nuestra cuenta de Cloudinary, distinta para cada foto
-    private function url(string $nombre): string
+    //Una URL de nuestra cuenta de Cloudinary, distinta para cada foto, en la carpeta de la unidad (adonde sube su firma)
+    private function url(string $nombre, int $unidadId): string
     {
-        return self::PREFIJO . "v1/unidades/$nombre.jpg";
+        return self::PREFIJO . "v1/unidades/$unidadId/$nombre.jpg";
     }
 
     //Un propietario con su sesión iniciada y una unidad sin fotos. Devuelve [el cliente, el id de la unidad].
@@ -28,7 +28,7 @@ final class FotosUnidadTest extends CasoDeIntegracion
     {
         $ids = [];
         foreach ($nombres as $nombre) {
-            $respuesta = $cliente->post('/unidades/fotos/agregar', ['unidad_id' => $unidadId, 'url' => $this->url($nombre)]);
+            $respuesta = $cliente->post('/unidades/fotos/agregar', ['unidad_id' => $unidadId, 'url' => $this->url($nombre, $unidadId)]);
             $this->assertSame(201, $respuesta->codigo, $respuesta->cuerpo);
             $ids[] = $respuesta->json()['foto']['id'];
         }
@@ -54,12 +54,12 @@ final class FotosUnidadTest extends CasoDeIntegracion
     {
         [$cliente, $unidadId] = $this->propietarioConUnidad();
 
-        $respuesta = $cliente->post('/unidades/fotos/agregar', ['unidad_id' => $unidadId, 'url' => $this->url('frente')]);
+        $respuesta = $cliente->post('/unidades/fotos/agregar', ['unidad_id' => $unidadId, 'url' => $this->url('frente', $unidadId)]);
 
         $this->assertSame(201, $respuesta->codigo, $respuesta->cuerpo);
         $json = $respuesta->json();
         $this->assertSame('Agregamos la foto', $json['ok']);
-        $this->assertSame(['id' => $json['foto']['id'], 'url' => $this->url('frente'), 'orden' => 0], $json['foto']);
+        $this->assertSame(['id' => $json['foto']['id'], 'url' => $this->url('frente', $unidadId), 'orden' => 0], $json['foto']);
         $this->assertSame([$json['foto']], $json['fotos']);
     }
 
@@ -79,7 +79,7 @@ final class FotosUnidadTest extends CasoDeIntegracion
         [$cliente, $unidadId] = $this->propietarioConUnidad();
         $this->agregarFotos($cliente, $unidadId, range(0, 9));
 
-        $respuesta = $cliente->post('/unidades/fotos/agregar', ['unidad_id' => $unidadId, 'url' => $this->url('once')]);
+        $respuesta = $cliente->post('/unidades/fotos/agregar', ['unidad_id' => $unidadId, 'url' => $this->url('once', $unidadId)]);
 
         $this->assertSame(422, $respuesta->codigo);
         $this->assertSame('Podés tener hasta 10 fotos por unidad', $respuesta->json()['error']);
@@ -99,6 +99,8 @@ final class FotosUnidadTest extends CasoDeIntegracion
             'más de 500 caracteres' => self::PREFIJO . str_repeat('a', 501 - strlen(self::PREFIJO)),
             'vacía'                 => '',
             'un número'             => 5,
+            'fuera de la carpeta'   => self::PREFIJO . 'v1/foto.jpg',
+            'de otra unidad'        => self::PREFIJO . 'v1/unidades/' . ($unidadId + 1) . '/foto.jpg',
         ];
 
         foreach ($invalidas as $caso => $url) {
@@ -108,8 +110,39 @@ final class FotosUnidadTest extends CasoDeIntegracion
         }
         $this->assertSame([], $this->ordenEnBase($unidadId));
 
-        $justa = self::PREFIJO . str_repeat('a', 500 - strlen(self::PREFIJO));
+        $carpeta = self::PREFIJO . "unidades/$unidadId/";
+        $justa = $carpeta . str_repeat('a', 500 - strlen($carpeta) - 4) . '.jpg';
         $this->assertSame(201, $cliente->post('/unidades/fotos/agregar', ['unidad_id' => $unidadId, 'url' => $justa])->codigo);
+    }
+
+    // ---------- Firma de la subida ----------
+
+    //Sin la clave de la API de Cloudinary configurada no se firma nada: el servidor de prueba no la tiene
+    public function test_SinCloudinaryConfiguradoNoSeFirma(): void
+    {
+        // Arrange
+        [$cliente, $unidadId] = $this->propietarioConUnidad();
+
+        // Act
+        $respuesta = $cliente->post('/unidades/fotos/firma', ['unidad_id' => $unidadId]);
+
+        // Assert
+        $this->assertSame(503, $respuesta->codigo, $respuesta->cuerpo);
+    }
+
+    //La firma la pide solo quien maneja la unidad: otro propietario recibe 404 y sin sesión, 401
+    public function test_LaFirmaEsSoloParaQuienManejaLaUnidad(): void
+    {
+        // Arrange
+        [, $unidadId] = $this->propietarioConUnidad();
+        $otro = $this->iniciarSesion($this->crearPropietarioEnBase()['mail']);
+
+        // Act
+        $ajena = $otro->post('/unidades/fotos/firma', ['unidad_id' => $unidadId]);
+        $sinSesion = $this->cliente()->post('/unidades/fotos/firma', ['unidad_id' => $unidadId]);
+
+        // Assert
+        $this->assertSame([404, 401], [$ajena->codigo, $sinSesion->codigo]);
     }
 
     // ---------- Quitar ----------
@@ -212,7 +245,7 @@ final class FotosUnidadTest extends CasoDeIntegracion
         $this->assertSame($c, $fotos[0]['id']);
         $this->pdo()->prepare("UPDATE unidades SET estado_publicacion = 'publicada' WHERE id = ?")->execute([$unidadId]);
         $publico = $this->cliente()->get('/alojamiento', ['id' => $unidadId]);
-        $this->assertSame([$this->url('c'), $this->url('a'), $this->url('b'), $this->url('d')], $publico->json()['alojamiento']['fotos']);
+        $this->assertSame([$this->url('c', $unidadId), $this->url('a', $unidadId), $this->url('b', $unidadId), $this->url('d', $unidadId)], $publico->json()['alojamiento']['fotos']);
     }
 
     public function testMoverFotosValidaPosicionYNoModificaSiYaEstaEnSuLugar(): void
@@ -301,7 +334,7 @@ final class FotosUnidadTest extends CasoDeIntegracion
         $this->asignarAdministradorEnBase($unidadId, $administrador['id']);
         [$a] = $this->agregarFotos($this->iniciarSesion($propietario['mail']), $unidadId, ['a', 'b']);
         $pedidos = [
-            '/unidades/fotos/agregar'   => ['unidad_id' => $unidadId, 'url' => $this->url('ajena')],
+            '/unidades/fotos/agregar'   => ['unidad_id' => $unidadId, 'url' => $this->url('ajena', $unidadId)],
             '/unidades/fotos/quitar'    => ['unidad_id' => $unidadId, 'foto_id' => $a],
             '/unidades/fotos/principal' => ['unidad_id' => $unidadId, 'foto_id' => $a],
             '/unidades/fotos/mover'     => ['unidad_id' => $unidadId, 'foto_id' => $a, 'posicion' => 2],
@@ -330,7 +363,7 @@ final class FotosUnidadTest extends CasoDeIntegracion
 
         $fotos = $cliente->get('/unidades/datos', ['id' => $unidadId])->json()['unidad']['fotos'];
 
-        $this->assertSame([$this->url('b'), $this->url('a')], array_column($fotos, 'url'));
+        $this->assertSame([$this->url('b', $unidadId), $this->url('a', $unidadId)], array_column($fotos, 'url'));
         $this->assertSame([0, 1], array_column($fotos, 'orden'));
     }
 }
