@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Autorizacion\Autorizacion;
 use App\Database\Conexion;
 use App\Mail\AvisoPagoMail;
+use App\Mail\ReservaNuevaMail;
 use App\Repository\ReservaRepository;
 use App\Request\Request;
 use App\Request\Respuesta;
@@ -214,6 +215,8 @@ class ReservasGrupalesController
                 $saldo = $this->saldoDelGrupo($grupoId, $huespedId);
                 //sin saldo después de la seña: reservó con 5 días o menos y pagó el total de todas las unidades (#75)
                 AvisoPagoMail::senaConfirmada($huesped, $nombres, $primera['fecha_ingreso'], $primera['fecha_egreso'], $total, $saldo, $saldo === null);
+                //un mail por propietario (las unidades pueden ser de dueños distintos) y uno para el administrador
+                ReservaNuevaMail::avisar(array_map('intval', array_column($aPagar, 'id')));
                 $ok = $saldo === null
                     ? "Pagaste el total: tu reserva grupal ($nombres) está confirmada y paga"
                     : "Pagaste la seña: tu reserva grupal ($nombres) está confirmada";

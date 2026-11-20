@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Autorizacion\Autorizacion;
 use App\Database\Conexion;
 use App\Mail\AvisoPagoMail;
+use App\Mail\ReservaNuevaMail;
 use App\Repository\ReservaRepository;
 use App\Request\Request;
 use App\Request\Respuesta;
@@ -174,6 +175,7 @@ class PagosController
                 //reservó con 5 días o menos y la seña fue el total (#75)
                 $pagoTotal = $reserva['monto_faltante'] !== null && bccomp($reserva['monto_faltante'], '0', 2) === 0;
                 AvisoPagoMail::senaConfirmada($huesped, $unidad, $reserva['fecha_ingreso'], $reserva['fecha_egreso'], $montoPesos, $saldo, $pagoTotal);
+                ReservaNuevaMail::avisar([(int) $reserva['id']]);//al propietario y a su administrador: entró una reserva
                 $ok = $pagoTotal
                     ? "Pagaste el total: tu reserva en $unidad está confirmada y paga"
                     : "Pagaste la seña: tu reserva en $unidad está confirmada";

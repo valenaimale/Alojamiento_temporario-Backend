@@ -55,6 +55,8 @@ Las decisiones que tomamos al implementar la parte del Rol 2 del plan de la entr
 | 27 | Mails de seña confirmada, seña fallida, saldo confirmado y saldo fallido (`mail/AvisoPagoMail.php`). **Si el mail falla, no falla el pago:** queda en el log. | El pago ya quedó registrado; la respuesta no puede fallar por el mail. |
 | 28 | Los horarios en los mensajes van en hora de Argentina; en el JSON, en UTC (`…Z`). | El huésped lee el mensaje tal cual; el front convierte el UTC a su zona. |
 
+Aviso al propietario (20/11, plan del 28/11): al confirmarse la seña, `mail/ReservaNuevaMail.php` le avisa la reserva nueva al **propietario** y, si la unidad tiene, a su **administrador**: unidad, fechas, personas, total y seña cobrada (o "ya pagado entero" si fue pago total, #75). En una **reserva grupal** sale **un mail por persona** con sus unidades del grupo (las unidades pueden ser de dueños distintos; el administrador recibe uno con todas). Como los demás avisos, si el mail falla queda en el log y el pago no falla.
+
 ## Cancelar con devolución
 
 | # | Decisión | Por qué |
