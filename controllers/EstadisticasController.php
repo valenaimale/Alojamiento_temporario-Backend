@@ -2,9 +2,11 @@
 
 namespace App\Controllers;
 
+use App\Request\Request;
 use App\Autorizacion\PermisosUnidad;
 use App\Validacion\Estadisticas;
 use App\Validacion\ValidadorFechas;
+use App\Request\Respuesta;
 
 //Las estadísticas de una unidad por temporada (RF-12): ocupación, tarifa promedio, estadía promedio,
 //cancelaciones por tramo y huéspedes recurrentes. Las ve el propietario y el administrador asignado a la unidad.
@@ -19,13 +21,12 @@ class EstadisticasController
     //vacío de "todavía no hay datos", es que primero hay que cargar una temporada.
     public function ver()
     {
-        $unidad = PermisosUnidad::delPropietarioOAdministrador($_GET['id'] ?? '');//si no puede, responde y corta acá
+        $unidad = PermisosUnidad::delPropietarioOAdministrador(Request::parametroGet('id'));//si no puede, responde y corta acá
 
         $temporadas = Estadisticas::temporadasDeLaUnidad((int) $unidad['id']);
         $temporada  = $this->temporadaPedida($temporadas);
 
-        http_response_code(200);
-        echo json_encode([
+        Respuesta::json([
             'unidad'       => ['id' => (int) $unidad['id'], 'nombre' => $unidad['nombre']],
             'temporadas'   => $temporadas,
             'temporada'    => $temporada,
@@ -42,16 +43,15 @@ class EstadisticasController
     //Si todas son futuras (una unidad nueva), la más próxima a hoy, que es la última de la lista.
     private function temporadaPedida(array $temporadas): ?array
     {
-        $pedida = filter_var($_GET['temporada_id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        if ($pedida !== false) {
+        $pedida = Request::enteroDeLaUrl('temporada_id');
+        if ($pedida !== null) {
             foreach ($temporadas as $temporada) {
                 if ($temporada['id'] === $pedida) {
                     return $temporada;
                 }
             }
             //la temporada no existe o es de otra unidad: se responde igual que con una unidad ajena, sin decir cuál es
-            http_response_code(404);
-            echo json_encode(['error' => 'No encontramos esa temporada']);
+            Respuesta::json(['error' => 'No encontramos esa temporada'], 404);
             exit;
         }
 

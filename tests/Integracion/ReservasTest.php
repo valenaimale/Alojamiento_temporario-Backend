@@ -270,7 +270,9 @@ final class ReservasTest extends CasoDeIntegracion
                 'id' => $cancelada, 'estado' => 'cancelada', 'ingreso' => $this->fecha('+30 days'), 'egreso' => $this->fecha('+32 days'),
                 'noches' => 2, 'personas' => 2, 'importe_total' => '210000.00', 'importe_sena' => '42000.00',
                 'vence_en' => null, 'puede_pagar' => false, 'puede_cancelar' => false,
-                'puede_extender' => false, 'extiende_reserva_id' => null, 'grupo' => null, 'descuento' => null, 'no_show' => null,//La 25
+                'puede_extender' => false, 'extiende_reserva_id' => null,
+                'puede_cambiar_fechas' => false, 'cambio_pendiente' => null, 'cambios_de_fecha' => [],//RF-27
+                'grupo' => null, 'descuento' => null, 'no_show' => null,//La 25
                 'saldo' => null, 'fecha_cobro' => null, 'puede_pagar_saldo' => false,
                 'cancelacion' => ['por' => null, 'motivo' => null, 'excepcion' => null],//cancelada antes de anotar quién
                 'alojamiento' => $alojamiento,
@@ -279,7 +281,9 @@ final class ReservasTest extends CasoDeIntegracion
                 'id' => $proxima, 'estado' => 'pendiente', 'ingreso' => $this->fecha('+10 days'), 'egreso' => $this->fecha('+13 days'),
                 'noches' => 3, 'personas' => 2, 'importe_total' => '210000.00', 'importe_sena' => '42000.00',
                 'vence_en' => $creada['vence_en'], 'puede_pagar' => true, 'puede_cancelar' => true,
-                'puede_extender' => false, 'extiende_reserva_id' => null, 'grupo' => null, 'descuento' => null, 'no_show' => null,
+                'puede_extender' => false, 'extiende_reserva_id' => null,
+                'puede_cambiar_fechas' => false, 'cambio_pendiente' => null, 'cambios_de_fecha' => [],
+                'grupo' => null, 'descuento' => null, 'no_show' => null,
                 'saldo' => '168000.00', 'fecha_cobro' => $this->fecha('+5 days'), 'puede_pagar_saldo' => false,
                 'cancelacion' => null, 'alojamiento' => $alojamiento,
             ],

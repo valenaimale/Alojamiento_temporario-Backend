@@ -5,6 +5,8 @@ namespace App\Controllers;
 use App\Autorizacion\Autorizacion;
 use App\Database\Conexion;
 use App\Request\Request;
+use App\Request\Respuesta;
+use App\Validacion\CambioDeFechas;
 use App\Validacion\Liquidacion;
 use App\Validacion\PagoDeLiquidacion;
 use App\Validacion\ValidadorFechas;
@@ -54,8 +56,7 @@ class LiquidacionesController
             ];
         }
 
-        http_response_code(200);
-        echo json_encode(['liquidaciones' => $liquidaciones]);
+        Respuesta::json(['liquidaciones' => $liquidaciones]);
     }
 
     //GET /administrador/comisiones: lo que le corresponde al administrador logueado por cada estadía
@@ -86,8 +87,7 @@ class LiquidacionesController
             ];
         }
 
-        http_response_code(200);
-        echo json_encode(['comisiones' => $comisiones]);
+        Respuesta::json(['comisiones' => $comisiones]);
     }
 
     //GET /liquidaciones/comprobante?id=5: el comprobante SIN VALOR FISCAL de una liquidación (RN-25).
@@ -98,12 +98,12 @@ class LiquidacionesController
     {
         Autorizacion::requiereSesion();
 
-        $id = filter_var(Request::parametroGet('id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $id = Request::enteroDeLaUrl('id');
         $rol = $_SESSION['usuario']['rol'];
         $usuarioId = (int) $_SESSION['usuario']['id'];
 
         $fila = false;
-        if ($id !== false) {
+        if ($id !== null) {
             //la liquidación de otro "no existe" (404), así nadie averigua importes ajenos probando números
             $condicion = match ($rol) {
                 'propietario'   => 'q.id = ? AND q.propietario_id = ?',
@@ -112,13 +112,13 @@ class LiquidacionesController
                 default         => null,
             };
             if ($condicion === null) {
-                return $this->error('No tenés permiso para ver este comprobante', 403);
+                return Respuesta::error('No tenés permiso para ver este comprobante', 403);
             }
             $parametros = $rol === 'backoffice' ? [$id] : [$id, $usuarioId];
             $fila = $this->buscar($condicion, $parametros)[0] ?? false;
         }
         if ($fila === false) {
-            return $this->error('No encontramos ese comprobante', 404);
+            return Respuesta::error('No encontramos ese comprobante', 404);
         }
 
         //el backoffice ve el del propietario, que es el que tiene todo el reparto
@@ -126,8 +126,7 @@ class LiquidacionesController
             ? $this->comprobanteDelAdministrador($fila)
             : $this->comprobanteDelPropietario($fila);
 
-        http_response_code(200);
-        echo json_encode(['comprobante' => $comprobante]);
+        Respuesta::json(['comprobante' => $comprobante]);
     }
 
     //GET /backoffice/liquidaciones: todas las liquidaciones, de la más nueva a la más vieja, para que el backoffice
@@ -166,8 +165,7 @@ class LiquidacionesController
             ];
         }
 
-        http_response_code(200);
-        echo json_encode(['liquidaciones' => $liquidaciones, 'sin_liquidar' => count(Liquidacion::reservasSinLiquidar())]);
+        Respuesta::json(['liquidaciones' => $liquidaciones, 'sin_liquidar' => count(Liquidacion::reservasSinLiquidar())]);
     }
 
     //Qué se puede hacer con la liquidación (ver todas())
@@ -196,8 +194,7 @@ class LiquidacionesController
             }
         }
 
-        http_response_code(200);
-        echo json_encode([
+        Respuesta::json([
             'ok'        => $generadas === 0 ? 'No había estadías sin liquidar' : "Se liquidaron $generadas estadías",
             'generadas' => $generadas,
         ]);
@@ -212,19 +209,16 @@ class LiquidacionesController
         Autorizacion::requiere('backoffice');
         $datos = Request::datosJson();
 
-        $id = is_bool($datos['liquidacion_id'] ?? null)
-            ? false
-            : filter_var($datos['liquidacion_id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        if ($id === false) {
-            return $this->error('No encontramos esa liquidación', 404);
+        $id = Request::entero($datos['liquidacion_id'] ?? null);
+        if ($id === null) {
+            return Respuesta::error('No encontramos esa liquidación', 404);
         }
 
         $resultado = PagoDeLiquidacion::pagar($id);
         if ($resultado['codigo'] >= 400) {
-            return $this->error($resultado['mensaje'], $resultado['codigo']);
+            return Respuesta::error($resultado['mensaje'], $resultado['codigo']);
         }
-        http_response_code($resultado['codigo']);
-        echo json_encode(['ok' => $resultado['mensaje'], 'tx_hash' => $resultado['tx_hash']]);
+        Respuesta::json(['ok' => $resultado['mensaje'], 'tx_hash' => $resultado['tx_hash']], $resultado['codigo']);
     }
 
     //Quiénes de esta liquidación todavía no cargaron su billetera de cobro (#42 y #44 de docs/pagos-decisiones.md).
@@ -240,6 +234,7 @@ class LiquidacionesController
     //  - 'no_show': lo retenido porque el huésped no se presentó (#67). Se reparte igual que una cancelación,
     //    pero se le muestra aparte: el propietario entiende por qué cobró sin que nadie se alojara;
     //  - 'extension': las noches extra de una estadía en curso, que son una reserva propia (#70);
+    //  - 'cambio_de_fechas': lo pagado en el momento al cambiar las fechas de una reserva (RF-27), en su reserva de pago;
     //  - 'estadia': lo normal, el huésped ingresó.
     private function motivo(array $fila): string
     {
@@ -247,6 +242,7 @@ class LiquidacionesController
             $fila['reserva_estado'] === 'cancelada'     => 'cancelacion',
             $fila['reserva_estado'] === 'no_show'       => 'no_show',
             $fila['extiende_reserva_id'] !== null       => 'extension',
+            $fila['cambio_de_reserva_id'] !== null      => 'cambio_de_fechas',
             default                                     => 'estadia',
         };
     }
@@ -284,8 +280,9 @@ class LiquidacionesController
                     q.importe_cobrado, q.porcentaje_iva, q.importe_iva, q.base_comisiones,
                     q.porcentaje_comision_plataforma, q.comision_plataforma,
                     q.porcentaje_comision_administrador, q.comision_administrador, q.excepcion, q.importe_propietario,
-                    r.estado AS reserva_estado, r.fecha_ingreso, r.fecha_egreso, r.cantidad_personas, r.importe_total,
-                    r.extiende_reserva_id,
+                    r.estado AS reserva_estado, r.fecha_ingreso, r.fecha_egreso, r.cantidad_personas,
+                    " . CambioDeFechas::importePropio('r') . " AS importe_total,
+                    r.extiende_reserva_id, r.cambio_de_reserva_id,
                     t.tx_hash, t.red AS tx_red,
                     EXISTS (SELECT 1 FROM pagos e WHERE e.reserva_id = q.reserva_id
                               AND e.tipo IN (" . PagoDeLiquidacion::TIPOS . ")) AS tiene_pagos,
@@ -393,6 +390,8 @@ class LiquidacionesController
         return [
             'id'            => (int) $fila['reserva_id'],
             'extiende_reserva_id' => $fila['extiende_reserva_id'] === null ? null : (int) $fila['extiende_reserva_id'],
+            //si es lo pagado al cambiar las fechas (RF-27), la reserva que cambió; null si no
+            'cambio_de_reserva_id' => $fila['cambio_de_reserva_id'] === null ? null : (int) $fila['cambio_de_reserva_id'],
             'ingreso'       => $fila['fecha_ingreso'],
             'egreso'        => $fila['fecha_egreso'],
             'noches'        => ValidadorFechas::noches(ValidadorFechas::fecha($fila['fecha_ingreso']), ValidadorFechas::fecha($fila['fecha_egreso'])),
@@ -427,12 +426,5 @@ class LiquidacionesController
     private function momento(?string $fecha): ?string
     {
         return $fecha === null ? null : str_replace(' ', 'T', $fecha) . 'Z';
-    }
-
-    //Responde un error en JSON con su código HTTP
-    private function error(string $mensaje, int $codigo = 422)
-    {
-        http_response_code($codigo);
-        echo json_encode(['error' => $mensaje]);
     }
 }

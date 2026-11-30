@@ -107,6 +107,8 @@ El orden importa: cada pieza necesita la dirección de la anterior.
    | `BREVO_API_KEY` | La clave de la API de Brevo |
    | `SMTP_REMITENTE` | El mail remitente, **verificado en Brevo** |
    | `SMTP_NOMBRE_REMITENTE` | `Alojamiento temporario` |
+   | `CLOUDINARY_API_KEY` | La clave de la API de Cloudinary (Settings → API Keys). Firma las subidas de fotos |
+   | `CLOUDINARY_API_SECRET` | El secreto de esa clave. **Solo acá**: nunca en el repo ni en el front |
 
    `PORT` **no** se carga: la define Railway sola.
 3. En **Settings → Networking → Generate Domain**, generar la URL pública (algo como `alojamiento-backend.up.railway.app`).
@@ -256,6 +258,14 @@ Antes de empezar: el PR con `scripts/borrar-reservas-de-prueba.php` tiene que es
 ## Backups
 
 La base tiene un backup automático de Aiven y uno propio, cifrado, que hace GitHub Actions todos los días y que se restaura de prueba en cada ejecución. Qué se respalda, dónde queda y cómo se restaura: [backups.md](backups.md).
+
+## Migración de RF-27 antes de desplegar
+
+El job `preparar_esquema` de `.github/workflows/ci.yml` ejecuta `php scripts/preparar-despliegue-rf27.php` después de aprobar los tests y el build, y antes de desplegar en Railway. Usa los mismos secretos `DB_*` y el certificado TLS que el backup de Aiven; no requiere copiar credenciales ni `phinx.php` a la imagen. Solo se ejecuta en un push a `main`.
+
+El comando exige que las migraciones anteriores estén registradas en `phinxlog` y aplica `20261130120000_cambios_de_fecha` si falta. La única migración anterior que también permite ejecutar es `20261120180000_regla_del_saldo`, revisada para eliminar dos parámetros obsoletos y actualizar una descripción; no cambia reservas, pagos ni el valor de `dias_cobro_saldo`. Si RF-27 ya está aplicada, verifica las columnas y la tabla requeridas. No carga seeds y serializa ejecuciones con un candado de MySQL. Otra migración pendiente o un error detienen el despliegue antes de servir el backend nuevo.
+
+El job de despliegue depende de `preparar_esquema`: un error impide publicar el código nuevo. Este paso explícito evita depender de que Railway interprete un archivo `railway.json`. Las nuevas migraciones posteriores a RF-27 necesitan su propia planificación; este comando no las aplica automáticamente.
 
 ---
 

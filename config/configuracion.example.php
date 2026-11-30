@@ -45,6 +45,11 @@ return [
     'plataforma' => [
         'clave_privada' => '',                    //PLATAFORMA_CLAVE_PRIVADA: NUNCA en el repo, solo como variable de Railway
     ],
+    'cloudinary' => [                             //subidas firmadas de las fotos (FirmaCloudinary)
+        'cuenta'     => 'ynclnyuh',                  //CLOUDINARY_CUENTA
+        'api_key'    => '',                          //CLOUDINARY_API_KEY
+        'api_secret' => '',                          //CLOUDINARY_API_SECRET: NUNCA en el repo, solo como variable de Railway
+    ],
     'google' => [                                 //Tarea 4
         'client_id'     => '',
         'client_secret' => '',

@@ -7,6 +7,7 @@ use App\Database\Conexion;
 use App\Validacion\ValidadorFechas;
 use App\Validacion\PlazoIngreso;
 use App\Validacion\VencimientoReserva;
+use App\Request\Respuesta;
 
 //La agenda del operador de estadías (RF-10): los ingresos y egresos de las unidades que tiene asignadas.
 //El operador recibe a los huéspedes: ve la dirección de la unidad y el nombre del huésped, pero nunca los montos (RN-19).
@@ -28,7 +29,7 @@ class AgendaOperadorController
              JOIN localidades l ON l.id = u.localidad_id
              JOIN usuarios h ON h.id = r.huesped_id
              LEFT JOIN estadias e ON e.reserva_id = r.id
-             WHERE u.operador_id = ? AND r.extiende_reserva_id IS NULL AND (
+             WHERE u.operador_id = ? AND r.extiende_reserva_id IS NULL AND r.cambio_de_reserva_id IS NULL AND (
                  ((r.estado = 'confirmada' OR " . VencimientoReserva::pendienteVigente('r') . ")
                   AND (r.fecha_egreso >= ? OR (e.ingreso_en IS NOT NULL AND e.egreso_en IS NULL)))
                  OR (r.estado = 'finalizada' AND e.egreso_en >= ?)
@@ -92,7 +93,6 @@ class AgendaOperadorController
             ];
         }
 
-        http_response_code(200);
-        echo json_encode(['reservas' => $reservas]);
+        Respuesta::json(['reservas' => $reservas]);
     }
 }

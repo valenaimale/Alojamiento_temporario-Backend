@@ -5,7 +5,7 @@
 #   lint → tests (unitarios + integración contra MySQL y Mailpit reales) → build de la imagen de producción
 #
 # Despliegue continuo (CD): solo en un push a main (o sea, al mergear un PR) y solo si todo lo anterior pasó:
-#   deploy a Railway → verificación de producción (/estado responde con el commit nuevo) → smoke con el navegador
+#   preparar esquema en Aiven → deploy a Railway → verificación de producción → smoke con el navegador
 # Si algo falla antes, el deploy ni se ejecuta y producción sigue con la versión anterior.
 # El despliegue automático de Railway está apagado: la única forma de llegar a producción es este pipeline.
 #
@@ -107,12 +107,42 @@ jobs:
             done
             echo "OK: la imagen no tiene archivos sensibles ni de tests"'
 
+  preparar_esquema:
+    name: Preparar esquema de producción (RF-27)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [tests, imagen]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+      - name: Instalar PHP 8.5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_mysql, curl, mbstring, openssl, bcmath, gmp
+          tools: composer:v2
+          coverage: none
+      - name: Instalar dependencias de producción
+        run: composer install --no-dev --no-interaction --prefer-dist --no-progress
+      # Usa los mismos secretos y certificado que el backup de Aiven. Nunca imprime las credenciales.
+      # La migración es aditiva: el backend anterior puede seguir sirviendo durante este paso.
+      - name: Aplicar y verificar RF-27 y su limpieza previa
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASS: ${{ secrets.DB_PASS }}
+          DB_SSL_CA: certificados/aiven-ca.pem
+        run: php scripts/preparar-despliegue-rf27.php
+
   desplegar:
     name: Deploy a Railway (producción)
     # solo cuando se actualiza main (un PR mergeado), nunca en otras ramas ni en los PR
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     # solo si los tests y el build pasaron: si alguno falló, este job no se ejecuta
-    needs: [tests, imagen]
+    needs: [preparar_esquema]
     runs-on: ubuntu-latest
     # la herramienta oficial de Railway (CLI), ya instalada en esta imagen
     container: ghcr.io/railwayapp/cli:latest

@@ -2,6 +2,8 @@
 
 namespace App\Autorizacion;
 
+use App\Request\Request;
+use App\Request\Respuesta;
 use App\Database\Conexion;
 
 //PermisosUnidad controla si el usuario logueado puede trabajar sobre una unidad.
@@ -50,8 +52,8 @@ class PermisosUnidad
     //El id llega del query string o del JSON, como texto o número: tiene que ser un entero positivo
     private static function id(mixed $valor): int
     {
-        $id = filter_var($valor, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        if ($id === false) {
+        $id = Request::entero($valor);
+        if ($id === null) {
             self::cortar(422, 'Unidad inválida');
         }
         return $id;
@@ -74,8 +76,7 @@ class PermisosUnidad
     //Responde el error en JSON y termina la petición, igual que Autorizacion
     private static function cortar(int $codigo, string $mensaje): void
     {
-        http_response_code($codigo);
-        echo json_encode(['error' => $mensaje]);
+        Respuesta::error($mensaje, $codigo);
         exit;
     }
 }

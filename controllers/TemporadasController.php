@@ -4,7 +4,9 @@ namespace App\Controllers;
 
 use App\Autorizacion\PermisosUnidad;
 use App\Database\Conexion;
+use App\Repository\UnidadRepository;
 use App\Request\Request;
+use App\Request\Respuesta;
 use App\Validacion\ValidadorFechas;
 
 //Las temporadas de una unidad (US2.7, US2.9): alta, media o baja, con sus fechas y su mínimo de noches.
@@ -22,7 +24,7 @@ class TemporadasController
     //Las ven el propietario y el administrador asignado.
     public function listar()
     {
-        $unidad = PermisosUnidad::delPropietarioOAdministrador($_GET['id'] ?? '');//si no puede, responde y corta acá
+        $unidad = PermisosUnidad::delPropietarioOAdministrador(Request::parametroGet('id'));//si no puede, responde y corta acá
 
         $consulta = Conexion::obtener()->prepare(
             'SELECT id, nombre, fecha_inicio, fecha_fin, minimo_noches
@@ -38,8 +40,7 @@ class TemporadasController
             $temporada['minimo_noches'] = (int) $temporada['minimo_noches'];
         }
 
-        http_response_code(200);
-        echo json_encode(['temporadas' => $temporadas]);
+        Respuesta::json(['temporadas' => $temporadas]);
     }
 
     //POST /unidades/temporadas/crear: {"unidad_id", "nombre", "fecha_inicio", "fecha_fin", "minimo_noches"}
@@ -50,17 +51,17 @@ class TemporadasController
 
         $temporada = $this->validar($datos);
         if (isset($temporada['error'])) {
-            return $this->error($temporada['error']);
+            return Respuesta::error($temporada['error']);
         }
 
         $pdo = Conexion::obtener();
         $pdo->beginTransaction();
         try {
-            $this->bloquearUnidad((int) $unidad['id']);
+            UnidadRepository::lockPorId((int) $unidad['id']);
             $superpuesta = $this->superpuesta((int) $unidad['id'], $temporada);
             if ($superpuesta !== null) {
                 $pdo->rollBack();
-                return $this->error($superpuesta, 409);
+                return Respuesta::error($superpuesta, 409);
             }
 
             $consulta = $pdo->prepare(
@@ -76,8 +77,7 @@ class TemporadasController
             throw $e;//lo atrapa el router y responde 500
         }
 
-        http_response_code(201);
-        echo json_encode(['ok' => 'Creaste la temporada', 'id' => $id]);
+        Respuesta::json(['ok' => 'Creaste la temporada', 'id' => $id], 201);
     }
 
     //POST /unidades/temporadas/editar: {"unidad_id", "temporada_id", "nombre", "fecha_inicio", "fecha_fin", "minimo_noches"}
@@ -89,34 +89,34 @@ class TemporadasController
 
         $temporadaId = $this->idTemporada($datos);
         if ($temporadaId === null) {
-            return $this->error('Temporada inválida');
+            return Respuesta::error('Temporada inválida');
         }
         $temporada = $this->validar($datos);
         if (isset($temporada['error'])) {
-            return $this->error($temporada['error']);
+            return Respuesta::error($temporada['error']);
         }
 
         $pdo = Conexion::obtener();
         $pdo->beginTransaction();
         try {
-            $this->bloquearUnidad((int) $unidad['id']);
+            UnidadRepository::lockPorId((int) $unidad['id']);
 
             $consulta = $pdo->prepare('SELECT fecha_fin FROM temporadas WHERE id = ? AND unidad_id = ?');
             $consulta->execute([$temporadaId, $unidad['id']]);
             $finActual = $consulta->fetchColumn();//false si no existe o es de otra unidad
             if ($finActual === false) {
                 $pdo->rollBack();
-                return $this->error('No encontramos esa temporada', 404);
+                return Respuesta::error('No encontramos esa temporada', 404);
             }
             if ($finActual < ValidadorFechas::hoy()->format('Y-m-d')) {//las fechas AAAA-MM-DD se pueden comparar como texto
                 $pdo->rollBack();
-                return $this->error('Esa temporada ya terminó: no se puede editar', 409);
+                return Respuesta::error('Esa temporada ya terminó: no se puede editar', 409);
             }
 
             $superpuesta = $this->superpuesta((int) $unidad['id'], $temporada, $temporadaId);
             if ($superpuesta !== null) {
                 $pdo->rollBack();
-                return $this->error($superpuesta, 409);
+                return Respuesta::error($superpuesta, 409);
             }
 
             $consulta = $pdo->prepare(
@@ -131,8 +131,7 @@ class TemporadasController
             throw $e;
         }
 
-        http_response_code(200);
-        echo json_encode(['ok' => 'Guardamos los cambios de la temporada']);
+        Respuesta::json(['ok' => 'Guardamos los cambios de la temporada']);
     }
 
     //POST /unidades/temporadas/borrar: {"unidad_id", "temporada_id"}.
@@ -144,17 +143,16 @@ class TemporadasController
 
         $temporadaId = $this->idTemporada($datos);
         if ($temporadaId === null) {
-            return $this->error('Temporada inválida');
+            return Respuesta::error('Temporada inválida');
         }
 
         $consulta = Conexion::obtener()->prepare('DELETE FROM temporadas WHERE id = ? AND unidad_id = ?');
         $consulta->execute([$temporadaId, $unidad['id']]);
         if ($consulta->rowCount() === 0) {//no existe, o es de otra unidad
-            return $this->error('No encontramos esa temporada', 404);
+            return Respuesta::error('No encontramos esa temporada', 404);
         }
 
-        http_response_code(200);
-        echo json_encode(['ok' => 'Borraste la temporada']);
+        Respuesta::json(['ok' => 'Borraste la temporada']);
     }
 
     //Valida los datos de una temporada (crear y editar). Devuelve los datos listos para guardar, o ['error' => mensaje].
@@ -180,10 +178,8 @@ class TemporadasController
             return ['error' => 'Una temporada puede durar hasta ' . self::MAXIMO_NOCHES . ' noches'];
         }
 
-        $minimo = filter_var($datos['minimo_noches'] ?? '', FILTER_VALIDATE_INT, [
-            'options' => ['min_range' => 1, 'max_range' => self::MAXIMO_MINIMO_NOCHES],
-        ]);
-        if ($minimo === false) {
+        $minimo = Request::entero($datos['minimo_noches'] ?? null, 1, self::MAXIMO_MINIMO_NOCHES);
+        if ($minimo === null) {
             return ['error' => 'El mínimo de noches tiene que ser un número de 1 a ' . self::MAXIMO_MINIMO_NOCHES];
         }
 
@@ -198,15 +194,7 @@ class TemporadasController
     //El temporada_id del cuerpo como entero positivo, o null si no lo es
     private function idTemporada(array $datos): ?int
     {
-        $id = filter_var($datos['temporada_id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        return $id === false ? null : $id;
-    }
-
-    //Traba la fila de la unidad hasta el commit: si llegan dos pedidos juntos para la misma unidad, el segundo
-    //espera al primero. Sin esto, los dos podrían ver que "no hay superposición" y guardar dos temporadas que se pisan.
-    private function bloquearUnidad(int $unidadId): void
-    {
-        Conexion::obtener()->prepare('SELECT id FROM unidades WHERE id = ? FOR UPDATE')->execute([$unidadId]);
+        return Request::entero($datos['temporada_id'] ?? null);
     }
 
     //Si la temporada se superpone con otra de la unidad, devuelve el mensaje que lo dice; si no, null.
@@ -232,12 +220,5 @@ class TemporadasController
             ValidadorFechas::fecha($otra['fecha_inicio'])->format('d/m/Y'),
             ValidadorFechas::fecha($otra['fecha_fin'])->format('d/m/Y')
         );
-    }
-
-    //Responde un error en JSON con su código HTTP
-    private function error(string $mensaje, int $codigo = 422)
-    {
-        http_response_code($codigo);
-        echo json_encode(['error' => $mensaje]);
     }
 }

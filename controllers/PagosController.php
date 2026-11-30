@@ -5,7 +5,11 @@ namespace App\Controllers;
 use App\Autorizacion\Autorizacion;
 use App\Database\Conexion;
 use App\Mail\AvisoPagoMail;
+use App\Mail\ReservaNuevaMail;
+use App\Repository\ReservaRepository;
 use App\Request\Request;
+use App\Request\Respuesta;
+use App\Validacion\CambioDeFechas;
 use App\Validacion\CobroDelSaldo;
 use App\Validacion\Extension;
 use App\Validacion\ResultadoVerificacion;
@@ -26,6 +30,8 @@ use App\Validacion\Verificadores;
 //Los montos se cobran en wei: los pesos pasados con el tipo de cambio fijo pesos_por_eth (TipoDeCambio).
 //Una extensión de la estadía (decisión #70) se paga igual que una seña, entera (porcentaje_sena 100) y sin saldo, mientras
 //la estadía sigue en curso (Extension::problemaParaPagar). Al confirmarse queda confirmada, como cualquier seña.
+//La reserva de pago de un cambio de fechas (RF-27) se paga igual, y al confirmarse se aplica el cambio en la original
+//(CambioDeFechas::aplicarPagado, en la misma transacción).
 class PagosController
 {
     private const SENA = 'sena';
@@ -78,12 +84,12 @@ class PagosController
     {
         $txHash = $datos['tx_hash'] ?? null;
         if (!is_string($txHash) || preg_match('/^0x[0-9a-fA-F]{64}$/', $txHash) !== 1) {
-            $this->error('El hash de la transacción no es válido');
+            Respuesta::error('El hash de la transacción no es válido');
             return null;
         }
         $tipo = $datos['tipo'] ?? null;
         if ($tipo !== null && !isset(self::NOMBRES[$tipo])) {
-            $this->error('El tipo de pago tiene que ser sena o saldo');
+            Respuesta::error('El tipo de pago tiene que ser sena o saldo');
             return null;
         }
         return ['tx_hash' => strtolower($txHash), 'tipo' => $tipo];//el mismo hash en mayúsculas es la misma transacción
@@ -104,7 +110,7 @@ class PagosController
             $reserva = $this->reservaDelHuesped($reservaId, true);
             if ($reserva === false) {
                 $pdo->rollBack();
-                $this->error('No encontramos esa reserva', 404);
+                Respuesta::error('No encontramos esa reserva', 404);
                 return null;
             }
             $tipo = $tipoPedido ?? ($reserva['estado'] === 'pendiente' ? self::SENA : self::SALDO);
@@ -112,13 +118,13 @@ class PagosController
             $problema = $this->problemaParaPagar($tipo, $reserva);
             if ($problema !== null) {
                 $this->cerrarSinPagar($pdo, $reserva);
-                $this->error(...$problema);
+                Respuesta::error(...$problema);
                 return null;
             }
             $yaUsado = $this->problemaDelTxHash($pdo, $txHash, (int) $reserva['id']);
             if ($yaUsado !== null) {
                 $pdo->rollBack();
-                $this->error(...$yaUsado);
+                Respuesta::error(...$yaUsado);
                 return null;
             }
 
@@ -130,8 +136,7 @@ class PagosController
 
             if ($resultado->estado === ResultadoVerificacion::PENDIENTE) {
                 $pdo->rollBack();
-                http_response_code(202);
-                echo json_encode(['pendiente' => true, 'mensaje' => 'La transacción todavía no se confirmó en la red. Esperá unos segundos y volvé a intentar']);
+                Respuesta::json(['pendiente' => true, 'mensaje' => 'La transacción todavía no se confirmó en la red. Esperá unos segundos y volvé a intentar'], 202);
                 return null;
             }
 
@@ -154,7 +159,7 @@ class PagosController
                 'tx_hash'       => $txHash,
                 'red'           => $verificador->red(),
             ];
-            $this->anotarPago($pdo, $pago);
+            $pago['cambio_aplicado'] = $this->anotarPago($pdo, $pago);
             $pdo->commit();
             return $pago;
         } catch (\PDOException $e) {
@@ -163,7 +168,7 @@ class PagosController
             }
             //23000: otra petición guardó la misma transacción al mismo tiempo (tx_hash y billetera son únicos)
             if ($e->getCode() === '23000') {
-                $this->error('Esa transacción ya se usó para otro pago', 409);
+                Respuesta::error('Esa transacción ya se usó para otro pago', 409);
                 return null;
             }
             throw $e;
@@ -183,7 +188,7 @@ class PagosController
             $pdo->rollBack();
             return;
         }
-        $pdo->prepare("UPDATE reservas SET estado = 'expirada' WHERE id = ? AND estado = 'pendiente'")->execute([$reserva['id']]);
+        ReservaRepository::marcarExpirada((int) $reserva['id']);
         $pdo->commit();
     }
 
@@ -205,9 +210,10 @@ class PagosController
         ];
     }
 
-    //Anota el pago en la tabla pagos y, si se confirmó, deja la reserva como corresponde:
-    //la seña la confirma y el saldo la deja sin nada que pagar.
-    private function anotarPago(\PDO $pdo, array $pago): void
+    //Anota el pago en la tabla pagos y, si se confirmó, deja la reserva como corresponde: la seña la confirma
+    //(y si era la reserva de pago de un cambio de fechas, aplica el cambio en la original) y el saldo la deja
+    //sin nada que pagar. Devuelve el id del cambio de fechas aplicado, o null si no había ninguno.
+    private function anotarPago(\PDO $pdo, array $pago): ?int
     {
         //un intento fallido se guarda si se sabe quién lo pagó (pagos.billetera es obligatoria);
         //una transacción que ni existe no deja rastro, solo el aviso
@@ -222,22 +228,31 @@ class PagosController
                 $ahora, $pago['confirmado'] ? $ahora : null,
             ]);
         }
-        if ($pago['confirmado']) {
-            $pdo->prepare($pago['tipo'] === self::SENA
-                ? "UPDATE reservas SET estado = 'confirmada' WHERE id = ?"
-                : 'UPDATE reservas SET monto_faltante = 0 WHERE id = ?'
-            )->execute([$pago['reserva']['id']]);
+        if (!$pago['confirmado']) {
+            return null;
         }
+        $reservaId = (int) $pago['reserva']['id'];
+        if ($pago['tipo'] === self::SENA) {
+            ReservaRepository::confirmar($reservaId);
+            return CambioDeFechas::aplicarPagado($reservaId);
+        }
+        ReservaRepository::limpiarSaldo($reservaId);
+        return null;
     }
 
-    //El pago entró: le avisa por mail al huésped (y al propietario, si es una extensión) y responde 200.
+    //El pago entró: le avisa por mail al huésped (y al propietario, si es un cambio de fechas, una extensión o una
+    //reserva nueva) y responde 200.
     private function responderConfirmado(array $pago): void
     {
         $reserva = $pago['reserva'];
         $huesped = $_SESSION['usuario'];
         $unidad = $reserva['unidad_nombre'];
 
-        if ($reserva['extiende_reserva_id'] !== null) {
+        if ($pago['cambio_aplicado'] !== null) {
+            CambioDeFechas::avisarAplicado($pago['cambio_aplicado']);//al huésped y al propietario
+            $ok = "Pagaste el cambio de fechas: tu estadía en $unidad es del " . ValidadorFechas::fecha($reserva['fecha_ingreso'])->format('d/m/Y')
+                . ' al ' . ValidadorFechas::fecha($reserva['fecha_egreso'])->format('d/m/Y');
+        } elseif ($reserva['extiende_reserva_id'] !== null) {
             Extension::avisarConfirmada((int) $reserva['id']);//al huésped y al propietario
             $ok = "Pagaste la extensión: tu estadía en $unidad sigue hasta el " . ValidadorFechas::fecha($reserva['fecha_egreso'])->format('d/m/Y');
         } elseif ($pago['tipo'] === self::SENA) {
@@ -245,6 +260,7 @@ class PagosController
             $pagoTotal = $reserva['monto_faltante'] !== null && bccomp($reserva['monto_faltante'], '0', 2) === 0;
             //decisiones #23 y #75: desde la seña se le avisa hasta cuándo puede pagar el saldo y qué pasa si no lo paga
             AvisoPagoMail::senaConfirmada($huesped, $unidad, $reserva['fecha_ingreso'], $reserva['fecha_egreso'], $pago['monto_pesos'], $this->saldoDelAviso($reserva), $pagoTotal);
+            ReservaNuevaMail::avisar([(int) $reserva['id']]);//al propietario y a su administrador: entró una reserva
             $ok = $pagoTotal
                 ? "Pagaste el total: tu reserva en $unidad está confirmada y paga"
                 : "Pagaste la seña: tu reserva en $unidad está confirmada";
@@ -253,8 +269,7 @@ class PagosController
             $ok = "Pagaste el saldo: tu reserva en $unidad está paga";
         }
 
-        http_response_code(200);
-        echo json_encode([
+        Respuesta::json([
             'ok'      => $ok,
             'tipo'    => $pago['tipo'],
             'reserva' => ['id' => (int) $reserva['id'], 'estado' => 'confirmada'],
@@ -294,12 +309,11 @@ class PagosController
             $extra = ['fecha_cobro' => $reserva['fecha_cobro'], 'limite_pago' => $this->limiteDelSaldo($reserva)];
         }
 
-        http_response_code(402);
-        echo json_encode([
+        Respuesta::json([
             'error'  => 'No pudimos confirmar el pago ' . self::NOMBRES[$pago['tipo']] . ": {$motivo}.{$plazo}",
             'tipo'   => $pago['tipo'],
             'motivo' => $motivo,
-        ] + $extra);
+        ] + $extra, 402);
     }
 
     //Responde lo que necesita el front para pagar la seña o el saldo de una reserva del huésped logueado
@@ -309,17 +323,17 @@ class PagosController
 
         $reserva = $this->reservaDelHuesped(Request::parametroGet('reserva_id'));
         if ($reserva === false) {
-            return $this->error('No encontramos esa reserva', 404);
+            return Respuesta::error('No encontramos esa reserva', 404);
         }
         $problema = $this->problemaParaPagar($tipo, $reserva);
         if ($problema !== null) {
-            return $this->error(...$problema);
+            return Respuesta::error(...$problema);
         }
         //Sin días de gracia (#75): pasado el último día ya no se arma un pago nuevo del saldo; la reserva se cancela sola.
         //Solo acá, al pedir los datos: si firmó la transacción antes y se confirma después, se registra igual.
         $limite = $tipo === self::SALDO ? $this->limiteDelSaldo($reserva) : null;
         if ($limite !== null && $limite < ValidadorFechas::hoy()->format('Y-m-d')) {
-            return $this->error('Se venció el plazo para pagar el saldo (era hasta el '
+            return Respuesta::error('Se venció el plazo para pagar el saldo (era hasta el '
                 . ValidadorFechas::fecha($limite)->format('d/m/Y') . '): la reserva se cancela sola', 409);
         }
 
@@ -333,8 +347,7 @@ class PagosController
             : ['fecha_cobro' => $reserva['fecha_cobro'], 'vencido' => $this->saldoVencido($reserva['fecha_cobro']),
                'limite_pago' => $this->limiteDelSaldo($reserva)];//el último día para pagarlo (decisión #23)
 
-        http_response_code(200);
-        echo json_encode([
+        Respuesta::json([
             'reserva_id'    => (int) $reserva['id'],
             'tipo'          => $tipo,
             'monto_pesos'   => $montoPesos,
@@ -351,15 +364,16 @@ class PagosController
     //$bloquear: FOR UPDATE, dentro de una transacción (si es una extensión, traba antes su reserva original).
     private function reservaDelHuesped(mixed $id, bool $bloquear = false): array|false
     {
-        $reservaId = is_bool($id) ? false : filter_var($id ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        if ($reservaId === false) {
+        $reservaId = Request::entero($id);
+        if ($reservaId === null) {
             return false;
         }
         if ($bloquear) {
             Extension::trabarOriginal((int) $_SESSION['usuario']['id'], $reservaId);
+            CambioDeFechas::trabarOriginal((int) $_SESSION['usuario']['id'], $reservaId);
         }
         $consulta = Conexion::obtener()->prepare(
-            'SELECT r.id, r.estado, r.bloqueo_expira_en, r.extiende_reserva_id, r.importe_sena, r.monto_faltante, r.fecha_cobro, r.retencion_menos_de_15,
+            'SELECT r.id, r.estado, r.bloqueo_expira_en, r.extiende_reserva_id, r.cambio_de_reserva_id, r.importe_sena, r.monto_faltante, r.fecha_cobro, r.retencion_menos_de_15,
                     r.fecha_ingreso, r.fecha_egreso, r.grupo_id, u.nombre AS unidad_nombre
              FROM reservas r JOIN unidades u ON u.id = r.unidad_id
              WHERE r.id = ? AND r.huesped_id = ?' . ($bloquear ? ' FOR UPDATE' : '')
@@ -384,6 +398,10 @@ class PagosController
         $problemaDeExtension = Extension::problemaParaPagar($reserva, $tipo);
         if ($problemaDeExtension !== null) {
             return $problemaDeExtension;
+        }
+        $problemaDeCambio = CambioDeFechas::problemaParaPagar($reserva, $tipo);
+        if ($problemaDeCambio !== null) {
+            return $problemaDeCambio;
         }
         $estado = VencimientoReserva::estadoVisible($reserva['estado'], $reserva['bloqueo_expira_en']);
         if ($estado === 'expirada') {
@@ -431,12 +449,5 @@ class PagosController
         }
         $dia = ValidadorFechas::fecha($limite)->format('d/m/Y');
         return "Tenés tiempo hasta el $dia inclusive: si no, la reserva se cancela sola.";
-    }
-
-    //Responde un error en JSON con su código HTTP
-    private function error(string $mensaje, int $codigo = 422)
-    {
-        http_response_code($codigo);
-        echo json_encode(['error' => $mensaje]);
     }
 }

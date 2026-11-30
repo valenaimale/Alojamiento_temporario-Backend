@@ -159,6 +159,7 @@ Recuperación por correo: [rutas, migración, límites e invalidación de sesion
 - **URL base (desarrollo):** `http://localhost:8000`
 - **Formato:** todas las peticiones con cuerpo envían JSON (header `Content-Type: application/json`) y **todas las respuestas son JSON**.
 - **Errores:** siempre tienen la forma `{"error": "mensaje"}`. El mensaje está pensado para mostrárselo al usuario.
+- **En el código:** los controladores responden con `App\Request\Respuesta`: `Respuesta::json($cuerpo, $codigo)` y `Respuesta::error($mensaje, $codigo)` (422 por defecto). Después hacen `return`: no cortan con `exit`. Así el formato de las respuestas está en un solo lugar (`request/Respuesta.php`).
 - **Ruta inexistente:** `404 {"error": "Ruta no encontrada"}`
 - **Error interno del servidor:** `500 {"error": "Estamos con algunos inconvenientes. Vuelva a intentar en unos instantes..."}`
 
@@ -341,6 +342,7 @@ Las funcionalidades que salieron de la devolución del profesor se documentan en
 
 | Documento | Contenido |
 |---|---|
+| [`docs/arquitectura.md`](docs/arquitectura.md) | **Cómo está organizado el back:** controllers, services, models y repository; qué va en cada capa, las convenciones y el plan para migrar lo viejo. Leerlo antes de agregar algo nuevo. |
 | [`docs/api/cuentas-y-roles.md`](docs/api/cuentas-y-roles.md) | Registro completo y "hacerme propietario" (Tarea 1). |
 | [`docs/api/verificacion-y-backoffice.md`](docs/api/verificacion-y-backoffice.md) | Verificación de mail y administración de usuarios (Tarea 2). |
 | [`docs/escalado-horizontal.md`](docs/escalado-horizontal.md) | Sesiones compartidas en Redis y *session affinity* (Tarea 3). |
