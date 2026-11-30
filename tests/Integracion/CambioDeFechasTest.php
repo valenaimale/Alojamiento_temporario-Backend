@@ -311,6 +311,49 @@ final class CambioDeFechasTest extends CasoDeIntegracion
         $this->assertSame($this->fecha('+45 days'), $this->filaReserva($this->reservaId)['fecha_cobro']);
     }
 
+    //Un pago de un cambio anterior no debe mantener ocupadas las fechas que la original ya liberó al moverse otra vez.
+    public function test_CorrerDespuesDeUnCambioPagadoLiberaTambienLasNochesDelPagoAnterior(): void
+    {
+        // Arrange: primero se extiende y paga; luego se mueve la estadía completa a otras fechas.
+        $pagoId = $this->cambioParaPagar()['reserva_pago']['id'];
+        $pagado = $this->cliente->post('/pagos/confirmar', ['reserva_id' => $pagoId, 'tx_hash' => $this->hash(), 'tipo' => 'sena']);
+        $this->assertSame(200, $pagado->codigo, $pagado->cuerpo);
+        $movida = $this->confirmar('+50 days', '+57 days');
+        $this->assertSame(200, $movida->codigo, $movida->cuerpo);
+        $otro = $this->crearUsuarioEnBase('huesped');
+        $this->pdo()->prepare('UPDATE usuarios SET mail_verificado_en = UTC_TIMESTAMP() WHERE id = ?')->execute([$otro['id']]);
+        $clienteDelOtro = $this->iniciarSesion($otro['mail']);
+
+        // Act: otro huésped reserva todas las noches liberadas, incluidas las del pago anterior.
+        $respuesta = $clienteDelOtro->post('/reservas/crear', [
+            'unidad_id' => $this->unidadId, 'ingreso' => $this->fecha('+40 days'), 'egreso' => $this->fecha('+47 days'),
+            'personas' => 2, 'acepta_politica' => true,
+        ]);
+
+        // Assert.
+        $this->assertSame(201, $respuesta->codigo, $respuesta->cuerpo);
+        $this->assertSame('confirmada', $this->filaReserva($pagoId)['estado']);
+    }
+
+    //Hasta pagar el cambio, sus noches nuevas siguen guardadas aunque la reserva original conserve las anteriores.
+    public function test_ElCambioPendienteMantieneOcupadasLasNochesNuevas(): void
+    {
+        // Arrange.
+        $this->cambioParaPagar();
+        $otro = $this->crearUsuarioEnBase('huesped');
+        $this->pdo()->prepare('UPDATE usuarios SET mail_verificado_en = UTC_TIMESTAMP() WHERE id = ?')->execute([$otro['id']]);
+        $clienteDelOtro = $this->iniciarSesion($otro['mail']);
+
+        // Act.
+        $respuesta = $clienteDelOtro->post('/reservas/crear', [
+            'unidad_id' => $this->unidadId, 'ingreso' => $this->fecha('+45 days'), 'egreso' => $this->fecha('+47 days'),
+            'personas' => 2, 'acepta_politica' => true,
+        ]);
+
+        // Assert.
+        $this->assertSame(409, $respuesta->codigo, $respuesta->cuerpo);
+    }
+
     //Mis reservas muestra el cambio aplicado y deja pedir otro
     public function test_MisReservasMuestraLosCambiosAplicados(): void
     {
