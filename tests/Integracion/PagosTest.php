@@ -3,6 +3,7 @@
 namespace Tests\Integracion;
 
 use App\Validacion\CobroDelSaldo;
+use GuzzleHttp\Client;
 use Tests\Soporte\ClienteApi;
 
 //El pago de la seña (L2-28) y el aviso si falla (L2-30): GET /pagos/sena y POST /pagos/confirmar.
@@ -13,11 +14,12 @@ final class PagosTest extends CasoDeIntegracion
     private const BILLETERA = '0x000000000000000000000000000000000000beef';//la de prueba del verificador simulado
 
     private int $unidadId;
+    private array $propietario;
 
     //Antes de cada test: una unidad publicada para 4 personas, con $70.000 por noche y 20 % de seña
     protected function setUp(): void
     {
-        $propietario = $this->crearPropietarioEnBase();
+        $propietario = $this->propietario = $this->crearPropietarioEnBase();
         $this->unidadId = $this->crearUnidadEnBase($propietario['id'], [
             'nombre' => 'Cabaña del Mar', 'estado_publicacion' => 'publicada', 'capacidad' => 4,
         ]);
@@ -508,5 +510,28 @@ final class PagosTest extends CasoDeIntegracion
             $this->assertSame(422, $respuesta->codigo, var_export($hash, true));
         }
         $this->assertSame('pendiente', $this->filaReserva($reservaId)['estado']);
+    }
+
+    //Al confirmarse la seña le llega un mail al propietario con la reserva nueva (plan del 28/11)
+    //(necesita Mailpit: en GitHub Actions corre; en una máquina local, si no está levantado, se saltea)
+    public function test_AlConfirmarseLaSenaLeAvisaAlPropietario(): void
+    {
+        // Arrange
+        $mailpit = new Client(['base_uri' => getenv('MAILPIT_URL') ?: 'http://127.0.0.1:8025', 'timeout' => 5, 'http_errors' => false]);
+        try {
+            $mailpit->get('/api/v1/info');
+        } catch (\Throwable $e) {
+            $this->markTestSkipped('Mailpit no está corriendo (en GitHub Actions sí corre este test)');
+        }
+        $cliente = $this->huesped();
+        $reservaId = $this->reservar($cliente);
+
+        // Act
+        $cliente->post('/pagos/confirmar', ['reserva_id' => $reservaId, 'tx_hash' => $this->hash()]);
+
+        // Assert
+        $busqueda = json_decode((string) $mailpit->get('/api/v1/search', ['query' => ['query' => 'to:"' . $this->propietario['mail'] . '"']])->getBody(), true);
+        $this->assertNotEmpty($busqueda['messages'] ?? [], 'No llegó el aviso a Mailpit');
+        $this->assertSame('Nueva reserva en Cabaña del Mar', $busqueda['messages'][0]['Subject']);
     }
 }
