@@ -1,7 +1,7 @@
 <?php
 
 // Preparación del despliegue: aplica RF-27 y la limpieza previa de parámetros obsoletos, antes de servir el código nuevo.
-// Reutiliza la conexión y el TLS de la aplicación. No carga seeds ni ejecuta migraciones anteriores pendientes.
+// Reutiliza la conexión y el TLS de la aplicación. No carga seeds ni ejecuta otras migraciones pendientes.
 use App\Database\Conexion;
 use Phinx\Config\Config;
 use Phinx\Migration\Manager;
