@@ -203,6 +203,8 @@ class Router {
         $this->register('POST@/unidades/descuentos', 'DescuentosController@guardar');
         $this->register('GET@/reservas/extension', 'ExtensionesController@cotizar');//rama extension-back (US7.1)
         $this->register('POST@/reservas/extender', 'ExtensionesController@extender');
+        $this->register('GET@/reservas/cambio-fechas', 'CambiosDeFechaController@cotizar');//modificar fechas (RF-27)
+        $this->register('POST@/reservas/cambio-fechas', 'CambiosDeFechaController@confirmar');
         // ---------- fin La 25 ----------
 
         // ---------- Entrega final del 28/11: estadísticas (RF-12) ----------

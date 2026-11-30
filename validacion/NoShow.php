@@ -52,7 +52,8 @@ class NoShow
     //que hace falta para avisar. El plazo se calcula en PHP con PlazoIngreso, no en SQL: es la misma cuenta que hace
     //el registro del ingreso (hora de check-in de la unidad, en hora de Argentina), y no se puede escribir dos veces.
     //La consulta trae solo las candidatas posibles (el día del ingreso ya empezó en Argentina) y PHP filtra el resto.
-    //Una extensión nunca es candidata: no tiene ingreso propio, se registra en la reserva que extiende (#70).
+    //Una extensión nunca es candidata: no tiene ingreso propio, se registra en la reserva que extiende (#70). Tampoco la
+    //reserva de pago de un cambio de fechas (RF-27): sigue a su original (anotar).
     public static function vencidas(?string $ahora = null): array
     {
         $ahora ??= VencimientoReserva::ahora();
@@ -66,6 +67,7 @@ class NoShow
              JOIN usuarios p ON p.id = u.propietario_id
              WHERE r.estado = 'confirmada'
                AND r.extiende_reserva_id IS NULL
+               AND r.cambio_de_reserva_id IS NULL
                AND r.fecha_ingreso <= ?
                AND NOT EXISTS (SELECT 1 FROM estadias e WHERE e.reserva_id = r.id AND e.ingreso_en IS NOT NULL)
              ORDER BY r.fecha_ingreso, r.id"
@@ -90,7 +92,14 @@ class NoShow
                AND NOT EXISTS (SELECT 1 FROM estadias e WHERE e.reserva_id = reservas.id AND e.ingreso_en IS NOT NULL)"
         );
         $consulta->execute([$ahora, $reservaId]);
-        return $consulta->rowCount() === 1;
+        if ($consulta->rowCount() !== 1) {
+            return false;
+        }
+        //las reservas de pago pagadas de sus cambios de fecha siguen a la original: su plata también queda retenida
+        //y se liquida igual (#67). Un cambio que esperaba el pago ya no se puede pagar (CambioDeFechas::problemaParaPagar).
+        Conexion::obtener()->prepare("UPDATE reservas SET estado = 'no_show', no_show_en = ? WHERE cambio_de_reserva_id = ? AND estado = 'confirmada'")
+            ->execute([$ahora, $reservaId]);
+        return true;
     }
 
     //Le avisa al huésped lo que se retuvo y al propietario que tiene 48 hs para dar una excepción (#64).

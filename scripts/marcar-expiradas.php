@@ -7,9 +7,11 @@
 //
 //    php scripts/marcar-expiradas.php
 //
-//Es seguro de repetir: un único UPDATE que solo toca pendientes vencidas.
+//Es seguro de repetir: un único UPDATE que solo toca pendientes vencidas. Después pasa a 'vencido' los cambios de fecha
+//cuya reserva de pago venció sin pagarse (RF-27): la reserva original sigue como estaba.
 
 use App\Log\Log;
+use App\Validacion\CambioDeFechas;
 use App\Validacion\VencimientoReserva;
 
 //por si alguien lo deja dentro de la carpeta pública por error: desde el navegador no corre
@@ -22,6 +24,7 @@ require __DIR__ . '/../vendor/autoload.php';
 try {
     $cantidad = VencimientoReserva::marcarExpiradas();
     echo "Reservas expiradas sin pagar la seña: $cantidad.\n";
+    CambioDeFechas::marcarVencidos();
 } catch (\Throwable $e) {
     Log::error('No se pudieron marcar las reservas expiradas', $e);
     exit(1);

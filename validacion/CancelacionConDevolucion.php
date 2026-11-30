@@ -21,7 +21,7 @@ class CancelacionConDevolucion
     public static function reserva(int $reservaId, bool $bloquear = false): array|false
     {
         $consulta = Conexion::obtener()->prepare(
-            'SELECT r.id, r.estado, r.bloqueo_expira_en, r.fecha_ingreso, r.fecha_egreso, r.fecha_cobro, r.monto_faltante, r.extiende_reserva_id,
+            'SELECT r.id, r.estado, r.bloqueo_expira_en, r.fecha_ingreso, r.fecha_egreso, r.fecha_cobro, r.monto_faltante, r.extiende_reserva_id, r.cambio_de_reserva_id,
                     r.retencion_mas_de_30, r.retencion_de_15_a_30, r.retencion_menos_de_15, r.huesped_id,
                     u.nombre AS unidad_nombre, p.id AS propietario_id, p.nombre AS propietario_nombre, p.mail AS propietario_mail,
                     h.nombre AS huesped_nombre, h.mail AS huesped_mail
@@ -49,6 +49,9 @@ class CancelacionConDevolucion
             $estado === 'no_show'    => ['El huésped no se presentó: esa reserva ya está resuelta', 409],
             $estado === 'confirmada' && ($reserva['extiende_reserva_id'] ?? null) !== null
                                      => ['Una extensión paga no se puede cancelar', 409],
+            //lo pagado al cambiar las fechas (RF-27) sigue a la reserva original: se cancela con ella
+            ($reserva['cambio_de_reserva_id'] ?? null) !== null
+                                     => ['Se cancela la reserva original', 409],
             $estado === 'confirmada' && $reserva['fecha_ingreso'] <= ValidadorFechas::hoy()->format('Y-m-d')
                                      => ['La estadía ya empezó: no se puede cancelar desde la app', 409],
             in_array($estado, ['pendiente', 'confirmada'], true) => null,
@@ -97,6 +100,7 @@ class CancelacionConDevolucion
             }
             $devolucion = self::devolucion($reserva, $porElPropietario);
             self::marcarCancelada((int) $reserva['id'], $quien, $motivoPropietario);
+            $deCambios = self::cancelarReservasDePago((int) $reserva['id'], $quien, $motivoPropietario, $porElPropietario, $firmador->red());
 
             $pagoId = null;
             if (bccomp($devolucion['devolucion_wei'], '0', 0) > 0 && bccomp($devolucion['devolucion'], '0', 2) > 0) {
@@ -143,6 +147,17 @@ class CancelacionConDevolucion
             }
         }
         $enCamino = $pagoId !== null && ($envio === null || !$envio->confirmada);
+        //las devoluciones de las reservas de pago (solo si canceló el propietario): una por reserva del contrato.
+        //Lo devuelto se suma al de la original, así el aviso y la respuesta dicen todo lo que se le devolvió.
+        foreach ($deCambios as $deCambio) {
+            $enviado = self::mandarDevolucion($deCambio['reserva_id'], $deCambio['pago_id'], $deCambio['devolucion']);
+            $devolucion['devolucion'] = bcadd($devolucion['devolucion'], $deCambio['devolucion']['devolucion'], 2);
+            if ($pagoId === null) {//la original no devolvía nada: la respuesta muestra esta devolución
+                $pagoId = $deCambio['pago_id'];
+                $envio = $enviado;
+            }
+            $enCamino = $enCamino || $enviado === null || !$enviado->confirmada;
+        }
         $huesped = ['id' => $reserva['huesped_id'], 'nombre' => $reserva['huesped_nombre'], 'mail' => $reserva['huesped_mail']];
         if ($porElPropietario) {
             AvisoPagoMail::cancelacionDelPropietario($huesped, $reserva['unidad_nombre'], $reserva['fecha_ingreso'], $reserva['fecha_egreso'], $motivoPropietario, $devolucion['devolucion'], $enCamino);
@@ -151,6 +166,62 @@ class CancelacionConDevolucion
         }
 
         return ['reserva' => $reserva, 'devolucion' => $devolucion, 'pago_id' => $pagoId, 'envio' => $envio, 'red' => $firmador->red()];
+    }
+
+    //Cancela las reservas de pago de los cambios de fecha de una original que se cancela (RF-27), con la original ya
+    //trabada. La que esperaba el pago se cancela y libera sus noches. La pagada se cancela con la original: si canceló el
+    //propietario se le devuelve todo (#63) y se anota la devolución pendiente; si no, lo pagado queda retenido como el
+    //resto de la reserva (con el saldo ya cubierto, #62) y se liquida igual (Liquidacion).
+    //Devuelve las devoluciones a mandar: [['reserva_id', 'pago_id', 'devolucion'], ...].
+    private static function cancelarReservasDePago(int $originalId, string $quien, ?string $motivo, bool $porElPropietario, int $red): array
+    {
+        $pdo = Conexion::obtener();
+        $devoluciones = [];
+        foreach (CambioDeFechas::reservasDePago($originalId, true) as $deCambio) {
+            $id = (int) $deCambio['id'];
+            if ($deCambio['estado'] !== 'confirmada') {
+                self::marcarCancelada($id, $quien, $motivo, VencimientoReserva::pendienteVigente());
+                continue;
+            }
+            self::marcarCancelada($id, $quien, $motivo);
+            if (!$porElPropietario) {
+                continue;
+            }
+            $consulta = $pdo->prepare(
+                "SELECT tipo, monto_pesos, monto_wei, pesos_por_eth, billetera FROM pagos
+                 WHERE reserva_id = ? AND estado = 'confirmado' AND tipo = 'sena' ORDER BY id"
+            );
+            $consulta->execute([$id]);
+            $devolucion = Devolucion::total(['fecha_cobro' => ValidadorFechas::hoy()->format('Y-m-d')], $consulta->fetchAll(), ValidadorFechas::hoy());
+            if (bccomp($devolucion['devolucion_wei'], '0', 0) <= 0) {
+                continue;
+            }
+            $pdo->prepare(
+                "INSERT INTO pagos (reserva_id, tipo, monto_pesos, monto_wei, pesos_por_eth, billetera, red, tx_hash, estado, creado_en)
+                 VALUES (?, 'devolucion', ?, ?, ?, ?, ?, NULL, 'pendiente', ?)"
+            )->execute([$id, $devolucion['devolucion'], $devolucion['devolucion_wei'], $devolucion['pesos_por_eth'],
+                        strtolower($devolucion['billetera']), $red, VencimientoReserva::ahora()]);
+            $devoluciones[] = ['reserva_id' => $id, 'pago_id' => (int) $pdo->lastInsertId(), 'devolucion' => $devolucion];
+        }
+        return $devoluciones;
+    }
+
+    //Manda al contrato una devolución ya anotada como pendiente y anota el tx_hash. Si la red falla, queda pendiente para
+    //reintentarla (scripts/reintentar-devoluciones.php) y devuelve null.
+    private static function mandarDevolucion(int $reservaId, int $pagoId, array $devolucion): ?EnvioTransaccion
+    {
+        $envio = null;
+        try {
+            $envio = Firmadores::configurado()->devolver($reservaId, $devolucion['billetera'], $devolucion['devolucion_wei']);
+            Conexion::obtener()->prepare('UPDATE pagos SET tx_hash = ?, estado = ?, confirmado_en = ? WHERE id = ?')->execute([
+                strtolower($envio->txHash), $envio->confirmada ? 'confirmado' : 'pendiente',
+                $envio->confirmada ? VencimientoReserva::ahora() : null, $pagoId,
+            ]);
+            return $envio;
+        } catch (\Throwable $e) {
+            Log::error('No se pudo mandar la devolución', $e, ['reserva_id' => $reservaId, 'pago_id' => $pagoId, 'tx_hash' => $envio?->txHash]);
+            return null;
+        }
     }
 
     //Deja la reserva cancelada con quién la canceló, cuándo (desde ahí corren las 48 hs de la excepción, #64) y,

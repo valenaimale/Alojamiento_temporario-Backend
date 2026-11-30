@@ -52,7 +52,7 @@ class EstadiasController
             $q->execute([$id, $_SESSION['usuario']['id']]);
             $reserva = $q->fetch();
             if (!$reserva) { $pdo->rollBack(); Respuesta::error('No encontramos esa reserva', 404); return; }
-            if ($reserva['extiende_reserva_id'] !== null) {
+            if ($reserva['extiende_reserva_id'] !== null || $reserva['cambio_de_reserva_id'] !== null) {
                 $pdo->rollBack(); Respuesta::error('Registrá el movimiento en la reserva original', 409); return;
             }
             $q = $pdo->prepare('SELECT * FROM estadias WHERE reserva_id = ? FOR UPDATE');
@@ -108,8 +108,8 @@ class EstadiasController
                     ->execute([$utc, $_SESSION['usuario']['id'], $evento, $estadoUnidad, $notas, $id]);
                 // La estadía y sus extensiones comparten un único movimiento de egreso.
                 // El bloqueo del original también debe usarse al crear o confirmar una extensión.
-                $q = $pdo->prepare("SELECT id FROM reservas WHERE extiende_reserva_id = ? AND estado = 'confirmada' ORDER BY id FOR UPDATE");
-                $q->execute([$id]);
+                $q = $pdo->prepare("SELECT id FROM reservas WHERE (extiende_reserva_id = ? OR cambio_de_reserva_id = ?) AND estado = 'confirmada' ORDER BY id FOR UPDATE");
+                $q->execute([$id, $id]);
                 $extensiones = $q->fetchAll(\PDO::FETCH_COLUMN);
                 $pdo->prepare("UPDATE reservas SET estado = 'finalizada' WHERE id = ?")->execute([$id]);
                 foreach ($extensiones as $extensionId) {

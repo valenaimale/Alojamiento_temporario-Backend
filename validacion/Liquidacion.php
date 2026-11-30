@@ -47,9 +47,11 @@ class Liquidacion
 
     //La estadía que habilita la liquidación: la de la reserva o, si es una extensión, la de la reserva que extiende
     //(#70 y #71: una extensión se liquida apenas se confirma su pago, porque el ingreso de la original ya está
-    //registrado, y el egreso se registra siempre en la original).
+    //registrado, y el egreso se registra siempre en la original). La reserva de pago de un cambio de fechas (RF-27) entra
+    //por el ingreso de su original, igual que una extensión: es plata de esa estadía guardada en otra reserva del contrato.
     private const CON_INGRESO = "(e.reserva_id IS NOT NULL
-                                  OR EXISTS (SELECT 1 FROM estadias x WHERE x.reserva_id = r.extiende_reserva_id))";
+                                  OR EXISTS (SELECT 1 FROM estadias x WHERE x.reserva_id = r.extiende_reserva_id)
+                                  OR EXISTS (SELECT 1 FROM estadias x WHERE x.reserva_id = r.cambio_de_reserva_id))";
 
     //Qué reservas corresponde liquidar, de la más vieja a la más nueva:
     //  - las estadías en las que el huésped ya ingresó. Es cuando el contrato libera la plata que tenía retenida
@@ -167,7 +169,9 @@ class Liquidacion
     private static function datos(int $reservaId): array|false
     {
         $consulta = Conexion::obtener()->prepare(
-            "SELECT r.estado, r.importe_total, r.excepcion, u.propietario_id, p.cobra_iva,
+            //importe_total: lo que la reserva tiene que cobrar en su propia reserva del contrato (sin lo pagado en las
+            //reservas de pago de sus cambios de fecha, que se liquidan aparte)
+            "SELECT r.estado, " . CambioDeFechas::importePropio('r') . " AS importe_total, r.excepcion, u.propietario_id, p.cobra_iva,
                     a.administrador_id, a.porcentaje_comision,
                     " . self::COBRADO . " AS cobrado, " . self::CANCELADA_LISTA . " AS lista
              FROM reservas r

@@ -1,6 +1,6 @@
 # Cambiar las fechas de una reserva (RF-27, L2-17 y L2-66)
 
-> **Estado (20/11): contrato publicado, back en desarrollo** (rama `modificar-fechas`, Fede). Lo que sigue es lo que reciben y responden los endpoints, para que el front (Justino) arranque sin esperar el back. Si algo cambia al implementarlo, se avisa en el grupo y se corrige acá.
+> **Estado (30/11): implementado** (rama `modificar-fechas`, Fede; `validacion/CambioDeFechas.php`). Cambió una cosa respecto del contrato del 20/11: **un cambio nunca devuelve plata** (decisión #81). Si lo ya pagado supera lo que cuesta la reserva con las fechas nuevas, responde 409. `devolucion` sigue en la respuesta, siempre en `"0.00"`, así el front no cambia.
 
 Antes del día del ingreso, el huésped puede cambiar las fechas de una reserva **confirmada** desde Mis reservas. Es un solo flujo con tres casos, que el back reconoce solo por las fechas nuevas:
 
@@ -8,7 +8,7 @@ Antes del día del ingreso, el huésped puede cambiar las fechas de una reserva 
 |---|---|---|
 | **Extender** (`extender`) | Mismo ingreso, salida más tarde | Paga las noches que suma. |
 | **Reducir** (`reducir`) | Dentro de las fechas actuales, con menos noches | Cancelación parcial de las noches que libera: se retiene el % de la política sobre la parte de la seña de esas noches (L2-17). |
-| **Correr** (`correr`) | Cualquier otro cambio (puede cambiar también la cantidad de noches) | Si el total sube, paga la diferencia. Si baja, se le devuelve la diferencia, sin retención (L2-66). |
+| **Correr** (`correr`) | Cualquier otro cambio (puede cambiar también la cantidad de noches) | Si el total sube, paga la diferencia. Si baja, se descuenta del saldo, sin retención (L2-66). |
 
 Reglas para los tres:
 
@@ -32,9 +32,9 @@ Pagar ya funciona como la extensión. Se crea una **reserva de pago vinculada** 
 - Al confirmarse el pago, la reserva original **pasa a las fechas nuevas** y el cambio queda `aplicado`.
 - Si no se paga a tiempo, la reserva de pago **expira**, el cambio queda `vencido` y la reserva original sigue **como estaba**.
 
-La reserva de pago **no aparece como reserva suelta** en Mis reservas, la agenda, el calendario ni las estadísticas: viene dentro de la original, en `cambio_pendiente`. Se **liquida con el ingreso** de la original.
+La reserva de pago **no aparece como reserva suelta** en Mis reservas, la agenda, el calendario ni las estadísticas: viene dentro de la original, en `cambio_pendiente`. Se **liquida con el ingreso** de la original. Si la original se cancela o es un no-show, la reserva de pago la sigue (decisión #82). Mientras el cambio espera el pago, el saldo de la original no se paga suelto: el cambio ya lo incluye (#83).
 
-Si el total baja (correr, o reducir), primero se descuenta del **saldo pendiente**. Solo si lo ya pagado supera el total nuevo, se le **devuelve la diferencia** a su billetera con `devolver` del contrato, como en una cancelación (con la misma devolución pendiente si la red falla).
+Si el total baja (correr, o reducir), se descuenta del **saldo pendiente**. Si lo ya pagado supera lo que cuesta la reserva con las fechas nuevas (el total nuevo más la retención), el cambio **no se hace** (409, decisión #81): devolver la diferencia gastaría la única devolución que el contrato permite por reserva. Pasa con el saldo ya pagado.
 
 ## Cotizar
 
@@ -48,7 +48,7 @@ No guarda nada. Es lo que el front muestra antes de confirmar.
 |---|---|---|
 | `200` | Ver abajo | El cambio se puede hacer. |
 | `404` | `{"error": "No encontramos esa reserva"}` | No existe o es de otro huésped. |
-| `409` | `{"error": "Solo se pueden cambiar las fechas de una reserva confirmada"}`, `{"error": "Las fechas se cambian hasta el día anterior al ingreso"}`, `{"error": "Esas son las fechas que ya tenés"}`, `{"error": "Hay noches ocupadas en esas fechas"}`, `{"error": "Hay noches sin precio en esas fechas"}`, `{"error": "Mínimo 3 noches en temporada alta"}` o `{"error": "Ya tenés un cambio de fechas esperando el pago"}` | |
+| `409` | `{"error": "Solo se pueden cambiar las fechas de una reserva confirmada"}`, `{"error": "Las fechas se cambian hasta el día anterior al ingreso"}`, `{"error": "Esas son las fechas que ya tenés"}`, `{"error": "Hay noches ocupadas en esas fechas"}`, `{"error": "Hay noches sin precio en esas fechas"}`, `{"error": "Mínimo 3 noches en temporada alta"}`, `{"error": "Ya tenés un cambio de fechas esperando el pago"}`, `{"error": "Las fechas se cambian en la reserva original"}` (una extensión) o `{"error": "Ya pagaste más de lo que cuesta la reserva con esas fechas: el cambio no puede bajar el total por debajo de lo pagado"}` (#81) | |
 | `422` | `{"error": "..."}` | Fechas inválidas: los mismos mensajes que al buscar (formato, egreso después del ingreso, ingreso desde hoy). |
 
 ```json
@@ -98,7 +98,7 @@ Vuelve a calcular todo (no confía en la cotización) y lo aplica.
 
 | Código | Cuerpo | Cuándo |
 |---|---|---|
-| `200` | `{"ok": "Cambiaste las fechas: tu estadía es del 08/12/2026 al 12/12/2026", "cambio": {"id": 4, "estado": "aplicado", "tipo": "correr", ...los campos de la cotización...}, "devolucion": {"estado": "confirmada", "tx_hash": "0x…"} o null}` | No había que pagar nada en el momento: el cambio ya está aplicado. Si hubo devolución, `devolucion.estado` puede ser `pendiente` (la reintenta la tarea frecuente, como en una cancelación). |
+| `200` | `{"ok": "Cambiaste las fechas: tu estadía es del 08/12/2026 al 12/12/2026", "cambio": {"id": 4, "estado": "aplicado", "tipo": "correr", ...los campos de la cotización...}, "devolucion": null}` | No había que pagar nada en el momento: el cambio ya está aplicado. `devolucion` es siempre `null` (#81). |
 | `201` | `{"ok": "Pagá la diferencia antes de las 17:15 para confirmar el cambio", "cambio": {"id": 4, "estado": "pendiente_pago", ...}, "reserva_pago": {"id": 33, "importe_total": "60000.00", "vence_en": "2026-11-21T20:15:00Z"}}` | Hay que pagar ya. El front va a `pagar.html?reserva_id=33&tipo=sena`. |
 | `404` / `409` / `422` | Los mismos de cotizar. | |
 
@@ -132,6 +132,6 @@ Las reservas suman `cambio_de_reserva_id` (la reserva de pago apunta a la origin
 
 ## Qué no cambia
 
-- **El contrato.** La diferencia se paga con `pagarSena` de la reserva de pago, y las devoluciones salen con `devolver`, como en una cancelación (#72).
-- **La liquidación.** Se hace con el ingreso de la original, e incluye lo pagado en sus reservas de pago.
+- **El contrato.** La diferencia se paga con `pagarSena` de la reserva de pago. Un cambio no llama a `devolver` (#81).
+- **La liquidación.** Se hace con el ingreso de la original: la original y cada reserva de pago se liquidan por separado, cada una con lo que tiene en el contrato (#82).
 - **Extender con la estadía en curso** sigue siendo `POST /reservas/extender` (#70).

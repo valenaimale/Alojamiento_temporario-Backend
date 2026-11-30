@@ -7,6 +7,7 @@ use App\Autorizacion\PermisosUnidad;
 use App\Database\Conexion;
 use App\Request\Request;
 use App\Request\Respuesta;
+use App\Validacion\CambioDeFechas;
 use App\Validacion\CancelacionConDevolucion;
 use App\Validacion\Estadia;
 use App\Validacion\ExcepcionDeCancelacion;
@@ -128,7 +129,7 @@ class ReservasController
         $consulta = Conexion::obtener()->prepare(
             'SELECT r.id, r.estado, r.bloqueo_expira_en, r.fecha_ingreso, r.fecha_egreso, r.cantidad_personas, r.importe_total, r.importe_sena,
                     r.monto_faltante, r.fecha_cobro, r.cancelada_por, r.motivo_cancelacion, r.excepcion,
-                    r.extiende_reserva_id, r.importe_sin_descuento, r.porcentaje_descuento, r.no_show_en, r.huesped_id,
+                    r.extiende_reserva_id, r.cambio_de_reserva_id, r.importe_sin_descuento, r.porcentaje_descuento, r.no_show_en, r.huesped_id,
                     r.grupo_id, ug.titulo AS grupo_titulo,
                     e.ingreso_en, e.egreso_en,
                     u.id AS unidad_id, u.nombre AS unidad_nombre, l.nombre AS localidad, l.provincia, f.url AS foto_principal
@@ -139,15 +140,18 @@ class ReservasController
              LEFT JOIN estadias e ON e.reserva_id = r.id
              LEFT JOIN grupos_reserva g ON g.id = r.grupo_id
              LEFT JOIN unidades_grupales ug ON ug.id = g.grupal_id
-             WHERE r.huesped_id = ?
+             WHERE r.huesped_id = ? AND r.cambio_de_reserva_id IS NULL
              ORDER BY r.fecha_ingreso DESC, r.id DESC'
         );
         $consulta->execute([$_SESSION['usuario']['id']]);
 
         $hoy = ValidadorFechas::hoy()->format('Y-m-d');
+        //los cambios de fecha (RF-27): la reserva de pago de un cambio no viene suelta, sino dentro de la original
+        $cambios = CambioDeFechas::deLasReservasDe((int) $_SESSION['usuario']['id']);
         $reservas = [];
         foreach ($consulta->fetchAll() as $fila) {
             $estado = VencimientoReserva::estadoVisible($fila['estado'], $fila['bloqueo_expira_en']);
+            $cambioPendiente = $cambios['pendientes'][(int) $fila['id']] ?? null;
             $datos = $this->datosDe($fila);
             $datos['estado'] = $estado;//una pendiente vencida se ve expirada (la clave queda en su lugar)
             $reservas[] = $datos + [
@@ -159,6 +163,10 @@ class ReservasController
                 //extender la estadía (#70): la regla está en Extension; las extensiones apuntan a la reserva que extienden
                 'puede_extender'      => Extension::puedeExtender($fila),
                 'extiende_reserva_id' => $fila['extiende_reserva_id'] === null ? null : (int) $fila['extiende_reserva_id'],
+                //cambiar las fechas (RF-27, docs/api/cambio-de-fechas.md): si se puede, el cambio esperando el pago y los aplicados
+                'puede_cambiar_fechas' => CambioDeFechas::puedeCambiar(['estado' => $estado] + $fila, $cambioPendiente !== null),
+                'cambio_pendiente'     => $cambioPendiente,
+                'cambios_de_fecha'     => $cambios['aplicados'][(int) $fila['id']] ?? [],
                 //la reserva grupal de la que es parte (US4.4), o null: la seña y el saldo se pagan con las demás del grupo
                 //(/pagos/grupo/...), y se cancela por separado como cualquier reserva
                 'grupo'               => $fila['grupo_id'] === null ? null : [
@@ -291,6 +299,7 @@ class ReservasController
              FROM reservas r
              JOIN usuarios h ON h.id = r.huesped_id
              WHERE r.unidad_id = ? AND " . VencimientoReserva::ocupaNoches('r') . " AND r.fecha_egreso >= ?
+               AND r.cambio_de_reserva_id IS NULL
              ORDER BY r.fecha_ingreso, r.id"
         );
         $hoy = ValidadorFechas::hoy()->format('Y-m-d');
@@ -327,7 +336,7 @@ class ReservasController
                         EXISTS (SELECT 1 FROM liquidaciones q WHERE q.reserva_id = r.id) AS liquidada
                  FROM reservas r
                  JOIN usuarios h ON h.id = r.huesped_id
-                 WHERE r.unidad_id = ?
+                 WHERE r.unidad_id = ? AND r.cambio_de_reserva_id IS NULL
                    AND ((r.estado = 'cancelada' AND r.cancelada_por IN ('huesped', 'plataforma')
                          AND r.cancelada_en > UTC_TIMESTAMP() - INTERVAL $horas HOUR)
                      OR (r.estado = 'no_show' AND r.no_show_en > UTC_TIMESTAMP() - INTERVAL $horas HOUR))

@@ -59,10 +59,12 @@ class ReservasSimuladas
             }
             //si una extensión que NO es simulada apunta a una que sí, se la desvincula: la original se va igual
             //y la extensión queda como una reserva suelta, que es mejor que no poder borrar nada
-            $pdo->prepare("UPDATE reservas SET extiende_reserva_id = NULL
-                           WHERE extiende_reserva_id IN ($marcas) AND id NOT IN ($marcas)")
-                ->execute([...$ids, ...$ids]);
-            $extensiones = $pdo->prepare("DELETE FROM reservas WHERE id IN ($marcas) AND extiende_reserva_id IS NOT NULL");
+            //lo mismo con las reservas de pago de un cambio de fechas (cambio_de_reserva_id); cambios_de_fecha se borra en cascada
+            foreach (['extiende_reserva_id', 'cambio_de_reserva_id'] as $columna) {
+                $pdo->prepare("UPDATE reservas SET $columna = NULL WHERE $columna IN ($marcas) AND id NOT IN ($marcas)")
+                    ->execute([...$ids, ...$ids]);
+            }
+            $extensiones = $pdo->prepare("DELETE FROM reservas WHERE id IN ($marcas) AND (extiende_reserva_id IS NOT NULL OR cambio_de_reserva_id IS NOT NULL)");
             $extensiones->execute($ids);
             $consulta = $pdo->prepare("DELETE FROM reservas WHERE id IN ($marcas)");
             $consulta->execute($ids);
