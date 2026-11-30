@@ -50,7 +50,7 @@ final class DespliegueRf27Test extends TestCase
         }
     }
 
-    // Ejecuta el mismo comando de Railway y devuelve código y salida.
+    // Ejecuta el mismo comando de preparación del CI y devuelve código y salida.
     private function ejecutar(array $cambios = []): array
     {
         $proceso = proc_open([PHP_BINARY, RAIZ . '/scripts/preparar-despliegue-rf27.php'],
@@ -87,6 +87,27 @@ final class DespliegueRf27Test extends TestCase
         // Assert.
         $this->assertSame(0, $codigo, $salida);
         $this->assertEquals($antes, $this->db->query('SELECT * FROM phinxlog ORDER BY version')->fetchAll());
+    }
+
+    // La única migración anterior permitida limpia parámetros obsoletos sin cambiar el plazo vigente.
+    public function test_AplicaLaLimpiezaPreviaDelSaldoSiEstabaPendiente(): void
+    {
+        // Arrange.
+        $this->db->exec('DELETE FROM phinxlog WHERE version = 20261120180000');
+        $this->db->exec("INSERT INTO parametros (clave, valor) VALUES
+            ('max_recordatorios_cobro', '3'), ('horas_entre_recordatorios', '24')");
+        $this->db->exec("INSERT INTO parametros (clave, valor) VALUES ('dias_cobro_saldo', '8')
+            ON DUPLICATE KEY UPDATE valor = '8'");
+        $antes = (int) $this->db->query('SELECT COUNT(*) FROM phinxlog')->fetchColumn();
+        // Act.
+        [$codigo, $salida] = $this->ejecutar();
+        // Assert.
+        $this->assertSame(0, $codigo, $salida);
+        $this->assertSame($antes + 2, (int) $this->db->query('SELECT COUNT(*) FROM phinxlog')->fetchColumn());
+        $this->assertSame(0, (int) $this->db->query("SELECT COUNT(*) FROM parametros
+            WHERE clave IN ('max_recordatorios_cobro', 'horas_entre_recordatorios')")->fetchColumn());
+        $this->assertSame('8', $this->db->query("SELECT valor FROM parametros WHERE clave = 'dias_cobro_saldo'")->fetchColumn());
+        $this->assertSame('conservar', $this->db->query("SELECT valor FROM parametros WHERE clave = 'prueba_despliegue'")->fetchColumn());
     }
 
     // Una base incompleta frena el despliegue sin ejecutar migraciones anteriores a ciegas.

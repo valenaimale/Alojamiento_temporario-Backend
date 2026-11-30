@@ -3,7 +3,7 @@ name: Verificar y preparar RF-27
 on:
   push:
     branches: [codex/corregir-despliegue-rf27]
-    paths: [.github/workflows/verificar-rf27.yml]
+    paths: [.github/workflows/verificar-rf27.yml, scripts/preparar-despliegue-rf27.php]
 
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
           tools: composer:v2
           coverage: none
       - run: composer install --no-dev --no-interaction --prefer-dist --no-progress
-      - name: Verificar y preparar únicamente el esquema RF-27
+      - name: Preparar RF-27 y su limpieza previa de parámetros obsoletos
         env:
           DB_HOST: ${{ secrets.DB_HOST }}
           DB_PORT: ${{ secrets.DB_PORT }}
