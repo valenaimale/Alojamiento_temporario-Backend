@@ -259,6 +259,14 @@ Antes de empezar: el PR con `scripts/borrar-reservas-de-prueba.php` tiene que es
 
 La base tiene un backup automático de Aiven y uno propio, cifrado, que hace GitHub Actions todos los días y que se restaura de prueba en cada ejecución. Qué se respalda, dónde queda y cómo se restaura: [backups.md](backups.md).
 
+## Migración de RF-27 antes de desplegar
+
+`railway.json` configura `php scripts/preparar-despliegue-rf27.php` como comando previo al despliegue. Usa las variables `DB_*` y la conexión TLS de la aplicación; no requiere copiar credenciales ni `phinx.php` a la imagen.
+
+El comando exige que las migraciones anteriores estén registradas en `phinxlog` y aplica solamente `20261130120000_cambios_de_fecha` si falta. Si ya está aplicada, verifica las columnas y la tabla requeridas. Conserva los datos existentes, no carga seeds y serializa ejecuciones con un candado de MySQL. Una base incompleta o un error detienen el despliegue antes de servir el backend nuevo.
+
+Railway ejecuta este paso después del build y antes de activar la nueva versión: [documentación del pre-deploy](https://docs.railway.com/deployments/pre-deploy-command). Las nuevas migraciones posteriores a RF-27 necesitan su propia planificación; este comando no las aplica automáticamente.
+
 ---
 
 ## Limitaciones conocidas

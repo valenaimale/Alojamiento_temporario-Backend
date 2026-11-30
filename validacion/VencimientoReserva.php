@@ -27,7 +27,10 @@ class VencimientoReserva
     public static function ocupaNoches(string $alias = ''): string
     {
         $a = $alias === '' ? '' : "$alias.";
-        return "({$a}estado IN ('confirmada', 'finalizada') OR " . self::pendienteVigente($alias) . ')';
+        // RF-27: después del pago, las noches pertenecen a la original. El cobro vinculado conserva
+        // sus fechas históricas y no debe bloquearlas si la original vuelve a moverse.
+        return "(({$a}estado IN ('confirmada', 'finalizada') AND {$a}cambio_de_reserva_id IS NULL) OR "
+            . self::pendienteVigente($alias) . ')';
     }
 
     //Si a una pendiente ya se le pasó el plazo para pagar la seña

@@ -6,6 +6,7 @@ use App\Autorizacion\Autorizacion;
 use App\Database\Conexion;
 use App\Request\Request;
 use App\Request\Respuesta;
+use App\Validacion\CambioDeFechas;
 use App\Validacion\Liquidacion;
 use App\Validacion\PagoDeLiquidacion;
 use App\Validacion\ValidadorFechas;
@@ -233,6 +234,7 @@ class LiquidacionesController
     //  - 'no_show': lo retenido porque el huésped no se presentó (#67). Se reparte igual que una cancelación,
     //    pero se le muestra aparte: el propietario entiende por qué cobró sin que nadie se alojara;
     //  - 'extension': las noches extra de una estadía en curso, que son una reserva propia (#70);
+    //  - 'cambio_de_fechas': lo pagado en el momento al cambiar las fechas de una reserva (RF-27), en su reserva de pago;
     //  - 'estadia': lo normal, el huésped ingresó.
     private function motivo(array $fila): string
     {
@@ -240,6 +242,7 @@ class LiquidacionesController
             $fila['reserva_estado'] === 'cancelada'     => 'cancelacion',
             $fila['reserva_estado'] === 'no_show'       => 'no_show',
             $fila['extiende_reserva_id'] !== null       => 'extension',
+            $fila['cambio_de_reserva_id'] !== null      => 'cambio_de_fechas',
             default                                     => 'estadia',
         };
     }
@@ -277,8 +280,9 @@ class LiquidacionesController
                     q.importe_cobrado, q.porcentaje_iva, q.importe_iva, q.base_comisiones,
                     q.porcentaje_comision_plataforma, q.comision_plataforma,
                     q.porcentaje_comision_administrador, q.comision_administrador, q.excepcion, q.importe_propietario,
-                    r.estado AS reserva_estado, r.fecha_ingreso, r.fecha_egreso, r.cantidad_personas, r.importe_total,
-                    r.extiende_reserva_id,
+                    r.estado AS reserva_estado, r.fecha_ingreso, r.fecha_egreso, r.cantidad_personas,
+                    " . CambioDeFechas::importePropio('r') . " AS importe_total,
+                    r.extiende_reserva_id, r.cambio_de_reserva_id,
                     t.tx_hash, t.red AS tx_red,
                     EXISTS (SELECT 1 FROM pagos e WHERE e.reserva_id = q.reserva_id
                               AND e.tipo IN (" . PagoDeLiquidacion::TIPOS . ")) AS tiene_pagos,
@@ -386,6 +390,8 @@ class LiquidacionesController
         return [
             'id'            => (int) $fila['reserva_id'],
             'extiende_reserva_id' => $fila['extiende_reserva_id'] === null ? null : (int) $fila['extiende_reserva_id'],
+            //si es lo pagado al cambiar las fechas (RF-27), la reserva que cambió; null si no
+            'cambio_de_reserva_id' => $fila['cambio_de_reserva_id'] === null ? null : (int) $fila['cambio_de_reserva_id'],
             'ingreso'       => $fila['fecha_ingreso'],
             'egreso'        => $fila['fecha_egreso'],
             'noches'        => ValidadorFechas::noches(ValidadorFechas::fecha($fila['fecha_ingreso']), ValidadorFechas::fecha($fila['fecha_egreso'])),

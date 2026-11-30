@@ -177,7 +177,7 @@ class Estadisticas
             'SELECT id, huesped_id, extiende_reserva_id, fecha_ingreso, fecha_egreso, fecha_cobro,
                     estado, importe_total, cancelada_en, cancelada_por
              FROM reservas
-             WHERE unidad_id = ?
+             WHERE unidad_id = ? AND cambio_de_reserva_id IS NULL
              ORDER BY fecha_ingreso, id'
         );
         $consulta->execute([$unidadId]);

@@ -29,7 +29,7 @@ class AgendaOperadorController
              JOIN localidades l ON l.id = u.localidad_id
              JOIN usuarios h ON h.id = r.huesped_id
              LEFT JOIN estadias e ON e.reserva_id = r.id
-             WHERE u.operador_id = ? AND r.extiende_reserva_id IS NULL AND (
+             WHERE u.operador_id = ? AND r.extiende_reserva_id IS NULL AND r.cambio_de_reserva_id IS NULL AND (
                  ((r.estado = 'confirmada' OR " . VencimientoReserva::pendienteVigente('r') . ")
                   AND (r.fecha_egreso >= ? OR (e.ingreso_en IS NOT NULL AND e.egreso_en IS NULL)))
                  OR (r.estado = 'finalizada' AND e.egreso_en >= ?)

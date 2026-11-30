@@ -129,6 +129,13 @@ class ReservaGrupal
             return ['No encontramos esa reserva grupal', 404];
         }
         if ($aPagar !== []) {
+            //el saldo de una unidad con un cambio de fechas esperando el pago no se paga con el grupo: el cambio ya lo incluye
+            foreach ($tipo === self::SALDO ? $aPagar : [] as $reserva) {
+                $problema = CambioDeFechas::problemaParaPagar(['id' => $reserva['id'], 'cambio_de_reserva_id' => null], 'saldo');
+                if ($problema !== null) {
+                    return $problema;
+                }
+            }
             return null;
         }
         $estados = array_map(fn ($r) => VencimientoReserva::estadoVisible($r['estado'], $r['bloqueo_expira_en']), $reservas);

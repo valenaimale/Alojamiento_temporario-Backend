@@ -9,6 +9,7 @@ use App\Mail\ReservaNuevaMail;
 use App\Repository\ReservaRepository;
 use App\Request\Request;
 use App\Request\Respuesta;
+use App\Validacion\CambioDeFechas;
 use App\Validacion\CobroDelSaldo;
 use App\Validacion\Extension;
 use App\Validacion\ResultadoVerificacion;
@@ -29,6 +30,8 @@ use App\Validacion\Verificadores;
 //Los montos se cobran en wei: los pesos pasados con el tipo de cambio fijo pesos_por_eth (TipoDeCambio).
 //Una extensión de la estadía (decisión #70) se paga igual que una seña, entera (porcentaje_sena 100) y sin saldo, mientras
 //la estadía sigue en curso (Extension::problemaParaPagar). Al confirmarse queda confirmada, como cualquier seña.
+//La reserva de pago de un cambio de fechas (RF-27) se paga igual, y al confirmarse se aplica el cambio en la original
+//(CambioDeFechas::aplicarPagado, en la misma transacción).
 class PagosController
 {
     private const SENA = 'sena';
@@ -68,6 +71,7 @@ class PagosController
             return Respuesta::error('El tipo de pago tiene que ser sena o saldo');
         }
 
+        $cambioAplicado = null;//el id del cambio de fechas que se aplicó con este pago, si era una reserva de pago
         $pdo = Conexion::obtener();
         $pdo->beginTransaction();
         try {
@@ -137,6 +141,7 @@ class PagosController
             if ($confirmado) {
                 if ($tipo === self::SENA) {
                     ReservaRepository::confirmar((int) $reserva['id']);
+                    $cambioAplicado = CambioDeFechas::aplicarPagado((int) $reserva['id']);
                 } else {
                     ReservaRepository::limpiarSaldo((int) $reserva['id']);
                 }
@@ -162,7 +167,11 @@ class PagosController
         $unidad = $reserva['unidad_nombre'];
         $esExtension = $reserva['extiende_reserva_id'] !== null;
         if ($confirmado) {
-            if ($esExtension) {
+            if ($cambioAplicado !== null) {
+                CambioDeFechas::avisarAplicado($cambioAplicado);//al huésped y al propietario
+                $ok = "Pagaste el cambio de fechas: tu estadía en $unidad es del " . ValidadorFechas::fecha($reserva['fecha_ingreso'])->format('d/m/Y')
+                    . ' al ' . ValidadorFechas::fecha($reserva['fecha_egreso'])->format('d/m/Y');
+            } elseif ($esExtension) {
                 Extension::avisarConfirmada((int) $reserva['id']);//al huésped y al propietario
                 $ok = "Pagaste la extensión: tu estadía en $unidad sigue hasta el " . ValidadorFechas::fecha($reserva['fecha_egreso'])->format('d/m/Y');
             } elseif ($tipo === self::SENA) {
@@ -265,9 +274,10 @@ class PagosController
         }
         if ($bloquear) {
             Extension::trabarOriginal((int) $_SESSION['usuario']['id'], $reservaId);
+            CambioDeFechas::trabarOriginal((int) $_SESSION['usuario']['id'], $reservaId);
         }
         $consulta = Conexion::obtener()->prepare(
-            'SELECT r.id, r.estado, r.bloqueo_expira_en, r.extiende_reserva_id, r.importe_sena, r.monto_faltante, r.fecha_cobro, r.retencion_menos_de_15,
+            'SELECT r.id, r.estado, r.bloqueo_expira_en, r.extiende_reserva_id, r.cambio_de_reserva_id, r.importe_sena, r.monto_faltante, r.fecha_cobro, r.retencion_menos_de_15,
                     r.fecha_ingreso, r.fecha_egreso, r.grupo_id, u.nombre AS unidad_nombre
              FROM reservas r JOIN unidades u ON u.id = r.unidad_id
              WHERE r.id = ? AND r.huesped_id = ?' . ($bloquear ? ' FOR UPDATE' : '')
@@ -292,6 +302,10 @@ class PagosController
         $problemaDeExtension = Extension::problemaParaPagar($reserva, $tipo);
         if ($problemaDeExtension !== null) {
             return $problemaDeExtension;
+        }
+        $problemaDeCambio = CambioDeFechas::problemaParaPagar($reserva, $tipo);
+        if ($problemaDeCambio !== null) {
+            return $problemaDeCambio;
         }
         $estado = VencimientoReserva::estadoVisible($reserva['estado'], $reserva['bloqueo_expira_en']);
         if ($estado === 'expirada') {

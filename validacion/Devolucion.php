@@ -35,17 +35,7 @@ class Devolucion
     //$retenerConSaldo: false solo para total() (el propietario cancela: se devuelve también el saldo)
     public static function calcular(array $reserva, array $pagos, \DateTimeImmutable $hoy, bool $retenerConSaldo = true): array
     {
-        $cobro = ValidadorFechas::fecha($reserva['fecha_cobro']);
-        //se comparan días de calendario: las dos fechas en la misma zona y sin hora (si no, con $hoy en UTC
-        //y el cobro en hora de Argentina, la diferencia de 3 horas le come un día a la cuenta)
-        $hoy = ValidadorFechas::fecha($hoy->format('Y-m-d'));
-        $dias = (int) $hoy->diff($cobro)->format('%r%a');//negativo si el cobro ya pasó
-        $tramo = match (true) {
-            $dias > 30  => self::MAS_DE_30,
-            $dias >= 15 => self::DE_15_A_30,
-            default     => self::MENOS_DE_15,
-        };
-        $porcentaje = $reserva['retencion_' . $tramo];
+        ['tramo' => $tramo, 'dias' => $dias, 'porcentaje' => $porcentaje] = self::tramo($reserva, $hoy);
 
         $pagado = ['sena' => ['0.00', '0'], 'saldo' => ['0.00', '0']];//[pesos, wei]
         $billetera = null;
@@ -101,6 +91,24 @@ class Devolucion
             'billetera'            => $billetera,
             'pesos_por_eth'        => $pesosPorEth,
         ];
+    }
+
+    //El tramo de la política en el que cae $hoy, según los días hasta la fecha de cobro, y el % de la seña que se
+    //retiene en ese tramo. $reserva: fecha_cobro y las 3 retenciones. La usan la cancelación y el cambio de fechas
+    //al reducir noches (CambioDeFechas, L2-17). Devuelve ['tramo' => 'de_15_a_30', 'dias' => 20, 'porcentaje' => '50.00'].
+    public static function tramo(array $reserva, \DateTimeImmutable $hoy): array
+    {
+        $cobro = ValidadorFechas::fecha($reserva['fecha_cobro']);
+        //se comparan días de calendario: las dos fechas en la misma zona y sin hora (si no, con $hoy en UTC
+        //y el cobro en hora de Argentina, la diferencia de 3 horas le come un día a la cuenta)
+        $hoy = ValidadorFechas::fecha($hoy->format('Y-m-d'));
+        $dias = (int) $hoy->diff($cobro)->format('%r%a');//negativo si el cobro ya pasó
+        $tramo = match (true) {
+            $dias > 30  => self::MAS_DE_30,
+            $dias >= 15 => self::DE_15_A_30,
+            default     => self::MENOS_DE_15,
+        };
+        return ['tramo' => $tramo, 'dias' => $dias, 'porcentaje' => $reserva['retencion_' . $tramo]];
     }
 
     //Si la reserva se pagó entera con la seña (#75): pagó la seña y no le queda saldo (monto_faltante en 0).

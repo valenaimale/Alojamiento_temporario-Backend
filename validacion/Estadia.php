@@ -47,15 +47,16 @@ class Estadia
     //$exigirMinimo: false en una extensión (#70), que no tiene que cumplir el mínimo de noches.
     //$nochesParaDescuento: con cuántas noches se elige el escalón de descuento; por defecto, las de esta estadía.
     //Una extensión pasa las de la estadía completa (la original más las extra).
+    //$propiaReservaId: al cambiar las fechas de una reserva (CambioDeFechas), sus noches cuentan como libres.
     public static function calcular(int $unidadId, \DateTimeImmutable $ingreso, \DateTimeImmutable $egreso,
-                                    bool $exigirMinimo = true, ?int $nochesParaDescuento = null): array
+                                    bool $exigirMinimo = true, ?int $nochesParaDescuento = null, ?int $propiaReservaId = null): array
     {
         $noches = ValidadorFechas::noches($ingreso, $egreso);
         $primera = $ingreso->format('Y-m-d');
         $ultima = $egreso->modify('-1 day')->format('Y-m-d');//la última noche es la anterior al egreso
         $pdo = Conexion::obtener();
 
-        if (self::nochesOcupadas($unidadId, $primera, $ultima) !== []) {
+        if (self::nochesOcupadas($unidadId, $primera, $ultima, $propiaReservaId) !== []) {
             return ['disponible' => false, 'motivo' => 'Hay noches ocupadas en esas fechas'];
         }
 
@@ -152,14 +153,19 @@ class Estadia
     //(así la búsqueda, el detalle, el calendario y la reserva las tienen en cuenta). La noche del egreso de una reserva
     //queda libre: ese día puede entrar otro huésped (RN-08).
     //Una pendiente que no pagó la seña a tiempo (bloqueo_expira_en) ya no ocupa: ver VencimientoReserva.
-    public static function nochesOcupadas(int $unidadId, string $primera, string $ultima): array
+    //$propiaReservaId: no cuenta las noches de esa reserva ni las de sus reservas de pago de un cambio de fechas
+    //(CambioDeFechas): son del mismo huésped, que está cambiando sus fechas.
+    public static function nochesOcupadas(int $unidadId, string $primera, string $ultima, ?int $propiaReservaId = null): array
     {
+        $propia = $propiaReservaId === null
+            ? ''
+            : ' AND id <> ' . (int) $propiaReservaId . ' AND (cambio_de_reserva_id IS NULL OR cambio_de_reserva_id <> ' . (int) $propiaReservaId . ')';
         $consulta = Conexion::obtener()->prepare(
             "SELECT fecha_desde AS desde, fecha_hasta AS hasta FROM bloqueos_calendario
              WHERE unidad_id = ? AND fecha_desde <= ? AND fecha_hasta >= ?
              UNION ALL
              SELECT fecha_ingreso, DATE_SUB(fecha_egreso, INTERVAL 1 DAY) FROM reservas
-             WHERE unidad_id = ? AND " . VencimientoReserva::ocupaNoches() . " AND fecha_ingreso <= ? AND fecha_egreso > ?"
+             WHERE unidad_id = ? AND " . VencimientoReserva::ocupaNoches() . " AND fecha_ingreso <= ? AND fecha_egreso > ?$propia"
         );
         $consulta->execute([$unidadId, $ultima, $primera, $unidadId, $ultima, $primera]);
 
