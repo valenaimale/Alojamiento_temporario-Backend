@@ -1,0 +1,32 @@
+name: Verificar y preparar RF-27
+
+on:
+  push:
+    branches: [codex/corregir-despliegue-rf27]
+    paths: [.github/workflows/verificar-rf27.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  preparar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_mysql, curl, mbstring, openssl, bcmath, gmp
+          tools: composer:v2
+          coverage: none
+      - run: composer install --no-dev --no-interaction --prefer-dist --no-progress
+      - name: Verificar y preparar únicamente el esquema RF-27
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASS: ${{ secrets.DB_PASS }}
+          DB_SSL_CA: certificados/aiven-ca.pem
+        run: php scripts/preparar-despliegue-rf27.php
