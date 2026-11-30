@@ -107,6 +107,8 @@ El orden importa: cada pieza necesita la dirección de la anterior.
    | `BREVO_API_KEY` | La clave de la API de Brevo |
    | `SMTP_REMITENTE` | El mail remitente, **verificado en Brevo** |
    | `SMTP_NOMBRE_REMITENTE` | `Alojamiento temporario` |
+   | `CLOUDINARY_API_KEY` | La clave de la API de Cloudinary (Settings → API Keys). Firma las subidas de fotos |
+   | `CLOUDINARY_API_SECRET` | El secreto de esa clave. **Solo acá**: nunca en el repo ni en el front |
 
    `PORT` **no** se carga: la define Railway sola.
 3. En **Settings → Networking → Generate Domain**, generar la URL pública (algo como `alojamiento-backend.up.railway.app`).

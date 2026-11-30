@@ -166,28 +166,46 @@ El propietario **o el administrador** de la unidad cargan el depósito de garant
 
 ## Fotos
 
-Las imágenes **no pasan por el backend**: el navegador las sube directo a Cloudinary (con el *upload preset* sin firma `Alojamiento-temporario-unidades`) y después le manda al backend la URL que devolvió Cloudinary. Railway borra los archivos del disco en cada despliegue, así que el servidor no puede guardarlas.
+Las imágenes **no pasan por el backend**: el navegador las sube directo a Cloudinary y después le manda al backend la URL que devolvió Cloudinary. Railway borra los archivos del disco en cada despliegue, así que el servidor no puede guardarlas.
+
+La subida va **firmada** (plan del 28/11): el backend firma cada subida con el secreto de la API de Cloudinary, que nunca llega al navegador, y solo para quien maneja la unidad. La imagen queda en la carpeta de la unidad (`unidades/5`). Antes se subía con un *upload preset* sin firma, que cualquiera podía usar leyendo el JS.
 
 ```
-navegador ──(1) el archivo──► Cloudinary ──► {"secure_url": "https://res.cloudinary.com/ynclnyuh/image/upload/v.../unidades/abc.jpg"}
-navegador ──(2) {"unidad_id", "url": secure_url}──► POST /unidades/fotos/agregar
+navegador ──(1) {"unidad_id"}──► POST /unidades/fotos/firma ──► {"cuenta", "api_key", "timestamp", "folder", "signature"}
+navegador ──(2) el archivo + api_key, timestamp, folder, signature──► Cloudinary ──► {"secure_url": "https://res.cloudinary.com/ynclnyuh/image/upload/v.../unidades/5/abc.jpg"}
+navegador ──(3) {"unidad_id", "url": secure_url}──► POST /unidades/fotos/agregar
 ```
+
+Configuración del backend: `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET` (variables de Railway, nunca en el repo; `CLOUDINARY_CUENTA` es `ynclnyuh` por defecto). Sin ellas, la firma responde `503` y no se pueden subir fotos. En Cloudinary hay que **desactivar el preset sin firma** `Alojamiento-temporario-unidades` (o pasarlo a *Signed*) una vez desplegado.
 
 Reglas:
 
 - **Como mucho 10 fotos** por unidad.
-- **La URL tiene que ser de nuestra cuenta de Cloudinary** (empezar con `https://res.cloudinary.com/ynclnyuh/image/upload/`) y tener hasta 500 caracteres. Si no, cualquiera podría guardar una URL a cualquier sitio y nuestra página la mostraría.
+- **La URL tiene que ser de nuestra cuenta de Cloudinary y de la carpeta de esa unidad** (`https://res.cloudinary.com/ynclnyuh/image/upload/[v…/]unidades/5/<nombre>.<ext>`), con hasta 500 caracteres. Si no, cualquiera podría guardar una URL a cualquier sitio, o una foto subida con la firma de otra unidad.
 - `orden` 0 es la **foto principal** (la de la tarjeta). Los `orden` quedan siempre seguidos (0, 1, 2...): la base lo exige con un índice único (`unidad_id`, `orden`).
 - Se pueden mandar varias fotos a la vez: los pedidos de una misma unidad se atienden de a uno, así ninguna toma el `orden` de otra.
-- **Quitar una foto no la borra de Cloudinary**: con el preset sin firma no se puede. Queda pendiente para cuando las subidas sean firmadas.
+- **Quitar una foto también la borra de Cloudinary** (`image/destroy`, firmado). Si Cloudinary no responde, la foto igual se quita de la unidad y queda en el log.
 
-Las cuatro rutas las usan **el propietario y el administrador asignado** (corrección del profesor en la entrega 4) y devuelven la lista actualizada de fotos (`fotos`, ordenada por `orden`, igual que en `GET /unidades/datos`), así el front la vuelve a dibujar sin pedirla de nuevo.
+### Pedir la firma de una subida
+
+```
+POST /unidades/fotos/firma
+{"unidad_id": 5}
+```
+
+| Código | Cuerpo | Cuándo |
+|---|---|---|
+| `200` | `{"cuenta": "ynclnyuh", "api_key": "123456789012345", "timestamp": 1763661600, "folder": "unidades/5", "signature": "bfd09f95…"}` | Con esto el navegador sube a `https://api.cloudinary.com/v1_1/{cuenta}/image/upload`, mandando `file`, `api_key`, `timestamp`, `folder` y `signature`. Vale una hora: alcanza una firma para varias fotos. |
+| `503` | `{"error": "Ahora no se pueden subir fotos: falta configurar Cloudinary en el servidor"}` | Faltan `CLOUDINARY_API_KEY` o `CLOUDINARY_API_SECRET`. |
+| `401`, `403`, `404` | | Ver los errores comunes. |
+
+Las cinco rutas las usan **el propietario y el administrador asignado** (corrección del profesor en la entrega 4) y devuelven la lista actualizada de fotos (`fotos`, ordenada por `orden`, igual que en `GET /unidades/datos`), así el front la vuelve a dibujar sin pedirla de nuevo.
 
 ### Agregar una foto
 
 ```
 POST /unidades/fotos/agregar
-{"unidad_id": 5, "url": "https://res.cloudinary.com/ynclnyuh/image/upload/v1/unidades/abc.jpg"}
+{"unidad_id": 5, "url": "https://res.cloudinary.com/ynclnyuh/image/upload/v1/unidades/5/abc.jpg"}
 ```
 
 La foto va al final. Si es la primera, queda como principal.
@@ -195,7 +213,7 @@ La foto va al final. Si es la primera, queda como principal.
 | Código | Cuerpo | Cuándo |
 |---|---|---|
 | `201` | `{"ok": "Agregamos la foto", "foto": {"id": 9, "url": "https://...", "orden": 2}, "fotos": [...]}` | Se agregó. |
-| `422` | `{"error": "La foto no es válida"}` | La URL no es de nuestra cuenta de Cloudinary o tiene más de 500 caracteres. |
+| `422` | `{"error": "La foto no es válida"}` | La URL no es de nuestra cuenta de Cloudinary, no está en la carpeta de la unidad o tiene más de 500 caracteres. |
 | `422` | `{"error": "Podés tener hasta 10 fotos por unidad"}` | La unidad ya tiene 10 fotos. |
 | `401`, `403`, `404` | | Ver los errores comunes. |
 
