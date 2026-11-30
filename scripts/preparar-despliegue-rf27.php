@@ -1,7 +1,7 @@
 <?php
 
-// Pre-deploy de Railway: aplica únicamente la migración aditiva de RF-27, antes de servir el código nuevo.
-// Reutiliza la conexión y el TLS de la aplicación. No carga seeds ni ejecuta migraciones anteriores pendientes.
+// Preparación del despliegue: aplica RF-27 y la limpieza previa de parámetros obsoletos, antes de servir el código nuevo.
+// Reutiliza la conexión y el TLS de la aplicación. No carga seeds ni ejecuta otras migraciones pendientes.
 use App\Database\Conexion;
 use Phinx\Config\Config;
 use Phinx\Migration\Manager;
@@ -16,6 +16,9 @@ define('RAIZ', dirname(__DIR__));
 require RAIZ . '/vendor/autoload.php';
 
 $version = 20261130120000;
+// Revisada: elimina dos parámetros que el cobro actual ya no usa y actualiza una descripción.
+// No cambia reservas, pagos ni el valor de dias_cobro_saldo.
+$permitidas = [20261120180000, $version];
 $pdo = null;
 $candado = null;
 try {
@@ -47,12 +50,15 @@ try {
     $manager = new Manager($config, new ArrayInput([]), new ConsoleOutput());
     $migraciones = $manager->getMigrations('despliegue');
     foreach (array_keys($migraciones) as $anterior) {
-        if ($anterior < $version && !in_array((int) $anterior, $aplicadas, true)) {
+        if ($anterior < $version && !in_array((int) $anterior, $permitidas, true)
+            && !in_array((int) $anterior, $aplicadas, true)) {
             throw new RuntimeException("Falta la migración anterior $anterior. No se aplica automáticamente.");
         }
     }
-    if (!in_array($version, $aplicadas, true)) {
-        $manager->executeMigration('despliegue', $migraciones[$version]);
+    foreach ($permitidas as $pendiente) {
+        if (!in_array($pendiente, $aplicadas, true)) {
+            $manager->executeMigration('despliegue', $migraciones[$pendiente]);
+        }
     }
     // Comprobar el esquema incluso cuando el historial indica que ya fue migrado.
     $pdo->query('SELECT cambio_de_reserva_id FROM reservas LIMIT 0');

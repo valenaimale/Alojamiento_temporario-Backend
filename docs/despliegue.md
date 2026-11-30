@@ -261,11 +261,11 @@ La base tiene un backup automático de Aiven y uno propio, cifrado, que hace Git
 
 ## Migración de RF-27 antes de desplegar
 
-`railway.json` configura `php scripts/preparar-despliegue-rf27.php` como comando previo al despliegue. Usa las variables `DB_*` y la conexión TLS de la aplicación; no requiere copiar credenciales ni `phinx.php` a la imagen.
+El job `preparar_esquema` de `.github/workflows/ci.yml` ejecuta `php scripts/preparar-despliegue-rf27.php` después de aprobar los tests y el build, y antes de desplegar en Railway. Usa los mismos secretos `DB_*` y el certificado TLS que el backup de Aiven; no requiere copiar credenciales ni `phinx.php` a la imagen. Solo se ejecuta en un push a `main`.
 
-El comando exige que las migraciones anteriores estén registradas en `phinxlog` y aplica solamente `20261130120000_cambios_de_fecha` si falta. Si ya está aplicada, verifica las columnas y la tabla requeridas. Conserva los datos existentes, no carga seeds y serializa ejecuciones con un candado de MySQL. Una base incompleta o un error detienen el despliegue antes de servir el backend nuevo.
+El comando exige que las migraciones anteriores estén registradas en `phinxlog` y aplica `20261130120000_cambios_de_fecha` si falta. La única migración anterior que también permite ejecutar es `20261120180000_regla_del_saldo`, revisada para eliminar dos parámetros obsoletos y actualizar una descripción; no cambia reservas, pagos ni el valor de `dias_cobro_saldo`. Si RF-27 ya está aplicada, verifica las columnas y la tabla requeridas. No carga seeds y serializa ejecuciones con un candado de MySQL. Otra migración pendiente o un error detienen el despliegue antes de servir el backend nuevo.
 
-Railway ejecuta este paso después del build y antes de activar la nueva versión: [documentación del pre-deploy](https://docs.railway.com/deployments/pre-deploy-command). Las nuevas migraciones posteriores a RF-27 necesitan su propia planificación; este comando no las aplica automáticamente.
+El job de despliegue depende de `preparar_esquema`: un error impide publicar el código nuevo. Este paso explícito evita depender de que Railway interprete un archivo `railway.json`. Las nuevas migraciones posteriores a RF-27 necesitan su propia planificación; este comando no las aplica automáticamente.
 
 ---
 
