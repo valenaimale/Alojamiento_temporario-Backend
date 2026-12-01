@@ -120,3 +120,87 @@ Esas noches se vuelven a poder reservar. Si el bloqueo **todavía no empezó**, 
 | `404` | `{"error": "No encontramos ese bloqueo"}` | No existe, o es de otra unidad. |
 | `409` | `{"error": "Ese bloqueo ya terminó: las noches pasadas no se liberan"}` | Todas sus noches ya pasaron. |
 | `422` | `{"error": "Bloqueo inválido"}` | El `bloqueo_id` no es un entero positivo. |
+
+## Sincronizar con Booking y Airbnb (US3.5, RF-16)
+
+El propietario (o el administrador asignado) pega el enlace **iCal** que le da cada plataforma y las tareas frecuentes bloquean acá las noches que allá están ocupadas, para no vender dos veces la misma noche.
+
+Los bloqueos que crea la sincronización son **de ese calendario** (`bloqueos_calendario.calendario_id` y `uid_externo`). Los que cargó una persona a mano no se tocan nunca; los del calendario, a su vez, no se liberan a mano: hay que liberar la fecha en la otra plataforma, o borrar el calendario.
+
+Reglas de la sincronización:
+
+- **`DTEND` es exclusivo**: un evento del 10 al 15 ocupa las noches del 10 al 14.
+- Una noche que ya tiene **una reserva nuestra o cualquier otro bloqueo** no se bloquea: se cuenta como conflicto y se le avisa al propietario. Pisar una reserva propia sería cancelársela al huésped sin que nadie lo decida.
+- Las **noches pasadas** no se bloquean ni se liberan, igual que en los bloqueos a mano.
+- Si el calendario **no responde** o devuelve cualquier cosa, se anota el error (`ultimo_error`) y **no se borra nada**: una caída de Booking no tiene por qué liberar noches vendidas.
+- Un evento que **no cambió** no se vuelve a escribir: se puede correr cada pocos minutos.
+- Se leen hasta **500 eventos** por calendario y hasta **5 calendarios** por unidad.
+- No se interpretan repeticiones (`RRULE`): ni Booking ni Airbnb las usan para las reservas, y adivinar mal bloquearía noches libres.
+
+**A dónde se sale:** la dirección la escribe un usuario, así que antes de cada pedido se resuelve el dominio y se controla la IP (`App\Validacion\DireccionExterna`): no se sale a la red interna (127.0.0.1, 10/8, 169.254/16, `fd00::/8` de Railway…), la IP se le fija a curl para que no cambie entre el control y la conexión, y **las redirecciones se siguen a mano**, pasando cada salto por el mismo control. Sin eso, cualquiera con cuenta de propietario podría usar el servidor para mirar la red interna (SSRF).
+
+El cron la corre con:
+
+```bash
+php scripts/sincronizar-calendarios.php             # todos
+php scripts/sincronizar-calendarios.php --unidad=5  # los de una unidad
+```
+
+### Los calendarios de una unidad
+
+```
+GET /unidades/calendarios?id=5
+```
+
+```json
+{"calendarios": [{
+  "id": 3, "nombre": "Booking", "url": "https://ical.booking.com/v1/export?t=…",
+  "ultima_sincronizacion": "2026-12-01T14:10:00Z", "ultimo_error": null, "ultimo_error_en": null,
+  "noches_bloqueadas": 4
+}]}
+```
+
+`ultima_sincronizacion` es la última que anduvo; si la última falló, `ultimo_error` dice por qué y `ultima_sincronizacion` queda en la anterior que sí anduvo.
+
+### Agregar
+
+```
+POST /unidades/calendarios/agregar
+{"unidad_id": 5, "nombre": "Booking", "url": "https://ical.booking.com/v1/export?t=…"}
+```
+
+No lo baja en el momento: lo sincroniza el cron en los próximos minutos, o el propietario con "Sincronizar ahora".
+
+| Código | Cuerpo | Cuándo |
+|---|---|---|
+| `201` | `{"ok": "Agregamos el calendario: …", "calendario": {…}}` | |
+| `409` | `{"error": "Ese calendario ya está cargado en esta unidad"}` | Mismo enlace, misma unidad. |
+| `409` | `{"error": "Esta unidad ya tiene 5 calendarios: borrá uno para agregar otro"}` | |
+| `422` | `{"error": "El enlace tiene que ser la dirección http o https del calendario que te da la otra plataforma"}` | No es `http`/`https`, o apunta a `localhost` o a una IP privada: el servidor es el que va a pedir esa dirección. |
+| `422` | `{"error": "Poné un nombre para el calendario, de hasta 60 caracteres"}` | |
+
+### Borrar
+
+```
+POST /unidades/calendarios/borrar
+{"calendario_id": 3}
+```
+
+Se van con él **las noches que había bloqueado**: son suyas y sin el calendario no se pueden volver a sincronizar. Responde `200` `{"ok": "Borramos el calendario y las noches que había bloqueado"}`, o `404` si no existe o es de otra unidad.
+
+### Sincronizar ahora
+
+```
+POST /unidades/calendarios/sincronizar
+{"unidad_id": 5}            # todos los de la unidad
+{"calendario_id": 3}        # uno solo
+```
+
+```json
+{"ok": "Se bloquearon 2 períodos, se liberó 1",
+ "resultados": [{"id": 3, "nombre": "Booking", "unidad_id": 5, "bloqueadas": 2, "liberadas": 1,
+                 "conflictos": [{"desde": "2027-03-10", "hasta": "2027-03-14", "motivo": "reserva"}],
+                 "error": null}]}
+```
+
+`conflictos` son los períodos que **no** se bloquearon porque esas noches ya estaban ocupadas acá (`motivo`: `reserva` o `bloqueo`): es lo que el propietario tiene que mirar, porque significa que la misma noche está vendida en los dos lados. `error` no es `null` cuando ese calendario no respondió.

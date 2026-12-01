@@ -147,7 +147,8 @@ final class BloqueosTest extends CasoDeIntegracion
 
     // ---------- listar ----------
 
-    //Lista los que no terminaron, ordenados por fecha, con el motivo, el detalle y el nombre de quién lo cargó
+    //Lista los que no terminaron, ordenados por fecha, con el motivo, el detalle, el nombre de quién lo cargó
+    //y, si vino de un calendario externo (US3.5), de cuál
     public function testListaLosBloqueosQueNoTerminaron(): void
     {
         [$cliente, $unidadId, $propietario] = $this->propietarioConUnidad();
@@ -159,8 +160,8 @@ final class BloqueosTest extends CasoDeIntegracion
 
         $this->assertSame(200, $respuesta->codigo, $respuesta->cuerpo);
         $this->assertSame(['bloqueos' => [
-            ['id' => $enCurso, 'fecha_desde' => $this->fecha('-2 days'), 'fecha_hasta' => $this->fecha('+2 days'), 'motivo' => 'reserva_externa', 'detalle' => null, 'creado_por' => 'Marisa'],
-            ['id' => $futuro, 'fecha_desde' => $this->fecha('+30 days'), 'fecha_hasta' => $this->fecha('+32 days'), 'motivo' => 'mantenimiento', 'detalle' => null, 'creado_por' => 'Marisa'],
+            ['id' => $enCurso, 'fecha_desde' => $this->fecha('-2 days'), 'fecha_hasta' => $this->fecha('+2 days'), 'motivo' => 'reserva_externa', 'detalle' => null, 'creado_por' => 'Marisa', 'calendario' => null],
+            ['id' => $futuro, 'fecha_desde' => $this->fecha('+30 days'), 'fecha_hasta' => $this->fecha('+32 days'), 'motivo' => 'mantenimiento', 'detalle' => null, 'creado_por' => 'Marisa', 'calendario' => null],
         ]], $respuesta->json());
     }
 

@@ -211,6 +211,13 @@ class Router {
         // ---------- Entrega final del 28/11: estadísticas (RF-12) ----------
         $this->register('GET@/unidades/estadisticas', 'EstadisticasController@ver');
         // ---------- fin estadísticas ----------
+
+        // ---------- Entrega final del 28/11: sincronizar con Booking y Airbnb (US3.5, RF-16) ----------
+        $this->register('GET@/unidades/calendarios', 'CalendariosController@listar');
+        $this->register('POST@/unidades/calendarios/agregar', 'CalendariosController@agregar');
+        $this->register('POST@/unidades/calendarios/borrar', 'CalendariosController@borrar');
+        $this->register('POST@/unidades/calendarios/sincronizar', 'CalendariosController@sincronizar');
+        // ---------- fin calendarios externos ----------
     }
     //Registra las rutas en el ROUTER
     public function register($method_http_y_path, $controller_y_action){
