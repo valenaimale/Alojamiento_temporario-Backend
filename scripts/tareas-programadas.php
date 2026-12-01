@@ -24,6 +24,7 @@ const TAREAS = [
         ['reintentar-devoluciones.php', []],           //confirma o vuelve a mandar las devoluciones pendientes
         ['generar-liquidaciones.php', ['--guardar']],  //calcula las liquidaciones: estadías con ingreso y canceladas con retención
         ['pagar-liquidaciones.php', []],               //las paga con liquidar() del contrato (después de las devoluciones)
+        ['sincronizar-calendarios.php', []],        //baja los calendarios de Booking y Airbnb y bloquea esas noches (US3.5)
     ],
     'diarias' => [
         ['cancelar-saldos-vencidos.php', []],           //primero cancela: así una cancelada no recibe recordatorio

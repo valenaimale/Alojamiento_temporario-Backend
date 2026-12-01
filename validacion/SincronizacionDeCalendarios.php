@@ -69,13 +69,48 @@ class SincronizacionDeCalendarios
     }
 
     //Baja el calendario. Lanza una excepción con un mensaje que el propietario pueda entender.
+    //
+    //La dirección la escribió un usuario, así que antes de salir se controla a dónde lleva (DireccionExterna):
+    //no se sale a la red interna, y las redirecciones NO las sigue curl sola, porque un servidor público puede
+    //contestar una redirección hacia adentro. Cada salto vuelve a pasar por el mismo control.
     public static function bajar(string $url): string
     {
-        $curl = curl_init($url);
+        $saltos = 0;
+        while (true) {
+            $destino = DireccionExterna::resolver($url);//lanza si no se puede salir ahí
+            [$cuerpo, $codigo, $ubicacion, $error] = self::pedir($destino);
+
+            if ($cuerpo === false) {
+                throw new \RuntimeException("No pudimos leer el calendario: $error");
+            }
+            if ($codigo >= 300 && $codigo < 400 && $ubicacion !== null) {
+                if (++$saltos > DireccionExterna::MAXIMOS_SALTOS) {
+                    throw new \RuntimeException('El calendario redirige demasiadas veces');
+                }
+                $url = DireccionExterna::absoluta($url, $ubicacion);
+                continue;//el control de la dirección se vuelve a hacer con la nueva
+            }
+            if ($codigo >= 400) {
+                throw new \RuntimeException("El calendario respondió $codigo: revisá que el enlace siga siendo válido");
+            }
+            if (stripos($cuerpo, 'BEGIN:VCALENDAR') === false) {
+                throw new \RuntimeException('Esa dirección no devuelve un calendario iCal');
+            }
+            return $cuerpo;
+        }
+    }
+
+    //Una sola petición, sin seguir redirecciones y conectándose a la IP que ya se controló (CURLOPT_RESOLVE):
+    //así el dominio no puede cambiar de IP entre el control y la conexión.
+    //Devuelve [cuerpo|false, código, Location|null, error de curl].
+    private static function pedir(array $destino): array
+    {
+        $curl = curl_init($destino['url']);
         curl_setopt_array($curl, [
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS      => 3,
+            CURLOPT_FOLLOWLOCATION => false,//las redirecciones se siguen a mano, controlando cada una
+            CURLOPT_PROTOCOLS_STR  => 'http,https',
+            CURLOPT_RESOLVE        => ["{$destino['host']}:{$destino['puerto']}:{$destino['ip']}"],
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_TIMEOUT        => self::SEGUNDOS_DE_ESPERA,
             CURLOPT_USERAGENT      => 'HayLugar/1.0 (sincronizacion de calendarios)',
@@ -86,19 +121,11 @@ class SincronizacionDeCalendarios
         ]);
         $respuesta = curl_exec($curl);
         $codigo = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
+        $ubicacion = curl_getinfo($curl, CURLINFO_REDIRECT_URL) ?: null;
         $error = curl_error($curl);
         curl_close($curl);
 
-        if ($respuesta === false) {
-            throw new \RuntimeException("No pudimos leer el calendario: $error");
-        }
-        if ($codigo >= 400) {
-            throw new \RuntimeException("El calendario respondió $codigo: revisá que el enlace siga siendo válido");
-        }
-        if (stripos((string) $respuesta, 'BEGIN:VCALENDAR') === false) {
-            throw new \RuntimeException('Esa dirección no devuelve un calendario iCal');
-        }
-        return (string) $respuesta;
+        return [$respuesta === false ? false : (string) $respuesta, $codigo, $ubicacion, $error];
     }
 
     //Deja los bloqueos de este calendario iguales a sus eventos, sin tocar nada que no sea suyo

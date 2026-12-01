@@ -185,6 +185,8 @@ class CalendariosController
 
     //Un enlace http o https con dominio. Se rechaza todo lo demás (file://, ftp://, una IP interna): el servidor
     //es el que va a pedir esa dirección, así que no puede ser cualquier cosa que alguien escriba.
+    //Esto es solo para avisarle en el momento: el control que importa se hace al bajar el calendario
+    //(App\Validacion\DireccionExterna), porque un dominio puede cambiar de IP después de cargarlo.
     private function enlaceValido(string $url): bool
     {
         $partes = parse_url($url);

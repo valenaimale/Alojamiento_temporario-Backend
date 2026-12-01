@@ -137,6 +137,8 @@ Reglas de la sincronización:
 - Se leen hasta **500 eventos** por calendario y hasta **5 calendarios** por unidad.
 - No se interpretan repeticiones (`RRULE`): ni Booking ni Airbnb las usan para las reservas, y adivinar mal bloquearía noches libres.
 
+**A dónde se sale:** la dirección la escribe un usuario, así que antes de cada pedido se resuelve el dominio y se controla la IP (`App\Validacion\DireccionExterna`): no se sale a la red interna (127.0.0.1, 10/8, 169.254/16, `fd00::/8` de Railway…), la IP se le fija a curl para que no cambie entre el control y la conexión, y **las redirecciones se siguen a mano**, pasando cada salto por el mismo control. Sin eso, cualquiera con cuenta de propietario podría usar el servidor para mirar la red interna (SSRF).
+
 El cron la corre con:
 
 ```bash
