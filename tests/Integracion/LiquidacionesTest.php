@@ -194,6 +194,10 @@ final class LiquidacionesTest extends CasoDeIntegracion
         $this->assertSame('363533.05', $comprobante['importe_propietario']);
         //el comprobante nombra al administrador, porque su comisión sale de esta liquidación
         $this->assertSame($escena['administrador']['nombre'], $comprobante['administrador']['nombre']);
+        //una estadía que terminó normal no pasó por ninguna política de cancelación: no hay nada que explicar
+        $this->assertNull($comprobante['politica']);
+        $this->assertNull($comprobante['cancelacion']);
+        $this->assertNotNull($comprobante['reserva']['estado']);//cómo terminó la reserva
     }
 
     //El del administrador trae su comisión con SU condición fiscal, para facturarla aparte (RF-19),
@@ -212,6 +216,8 @@ final class LiquidacionesTest extends CasoDeIntegracion
         $this->assertSame('35123.97', $comprobante['comision']);
         $this->assertSame('10.00', $comprobante['administrador']['porcentaje']);
         $this->assertSame($escena['administrador']['nombre'], $comprobante['administrador']['nombre']);
+        //el administrador de la escena no cargó su CUIT: sin eso no puede facturar su comisión aparte (RF-19)
+        $this->assertContains('cuit', $comprobante['faltan_datos_para_facturar']);
         $this->assertArrayNotHasKey('importe_propietario', $comprobante);
         $this->assertArrayNotHasKey('cuit', $comprobante['propietario']);
     }
@@ -489,7 +495,10 @@ final class LiquidacionesTest extends CasoDeIntegracion
         $liquidacion = $this->liquidacionesDe($escena['propietario']['mail'])[0];
         $this->assertSame('pagada', $liquidacion['estado']);
         $this->assertSame('estadia', $liquidacion['motivo']);
-        $this->assertSame(['tx_hash' => $respuesta->json()['tx_hash'], 'red' => 31337, 'simulado' => true], $liquidacion['transaccion']);
+        $this->assertSame(
+            ['tx_hash' => $respuesta->json()['tx_hash'], 'red' => 31337, 'simulado' => true, 'enlace' => null],
+            $liquidacion['transaccion']
+        );//sin enlace: la red simulada no tiene explorador
     }
 
     //Si el propietario es también el administrador (la misma billetera), su parte y su comisión van juntas:
