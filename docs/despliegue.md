@@ -259,13 +259,31 @@ Antes de empezar: el PR con `scripts/borrar-reservas-de-prueba.php` tiene que es
 
 La base tiene un backup automático de Aiven y uno propio, cifrado, que hace GitHub Actions todos los días y que se restaura de prueba en cada ejecución. Qué se respalda, dónde queda y cómo se restaura: [backups.md](backups.md).
 
-## Migración de RF-27 antes de desplegar
+## Migraciones: se aplican solas al mergear
 
-El job `preparar_esquema` de `.github/workflows/ci.yml` ejecuta `php scripts/preparar-despliegue-rf27.php` después de aprobar los tests y el build, y antes de desplegar en Railway. Usa los mismos secretos `DB_*` y el certificado TLS que el backup de Aiven; no requiere copiar credenciales ni `phinx.php` a la imagen. Solo se ejecuta en un push a `main`.
+Nadie corre `phinx migrate` a mano en producción. Al mergear a `main`, el job `migrar` de `.github/workflows/ci.yml` ejecuta `php scripts/migrar-produccion.php` después de los tests y el build, y **antes** de desplegar en Railway:
 
-El comando exige que las migraciones anteriores estén registradas en `phinxlog` y aplica `20261130120000_cambios_de_fecha` si falta. La única migración anterior que también permite ejecutar es `20261120180000_regla_del_saldo`, revisada para eliminar dos parámetros obsoletos y actualizar una descripción; no cambia reservas, pagos ni el valor de `dias_cobro_saldo`. Si RF-27 ya está aplicada, verifica las columnas y la tabla requeridas. No carga seeds y serializa ejecuciones con un candado de MySQL. Otra migración pendiente o un error detienen el despliegue antes de servir el backend nuevo.
+```
+tests + imagen  →  migrar (Aiven)  →  deploy a Railway  →  verificación  →  smoke
+```
 
-El job de despliegue depende de `preparar_esquema`: un error impide publicar el código nuevo. Este paso explícito evita depender de que Railway interprete un archivo `railway.json`. Las nuevas migraciones posteriores a RF-27 necesitan su propia planificación; este comando no las aplica automáticamente.
+| Qué hace | Por qué |
+|---|---|
+| Aplica **todas** las migraciones pendientes, en orden de versión | Cualquiera del equipo mergea un PR con una migración y llega sola a producción |
+| También una pendiente más vieja que la última aplicada | Dos PRs con migraciones que se mergean en otro orden |
+| Si falla, el deploy no se ejecuta | Producción sigue con el código anterior, en vez de código nuevo sobre una base vieja (lo que pasó con el #66 el 30/11) |
+| Exige que la base ya tenga historial en `phinxlog` | Si `DB_NAME` apuntara a otra base, no arma una desde cero |
+| Toma un candado de MySQL | Dos despliegues no migran a la vez |
+| No carga seeds | El seeder es solo para desarrollo y E2E |
+
+Usa los mismos secretos `DB_*` y el certificado TLS que el backup de Aiven; no hace falta `phinx.php` en la imagen ni en el CI.
+
+**Al escribir una migración**, tené en cuenta que mientras se aplica todavía sirve el backend anterior:
+
+- agregar una tabla, una columna con valor por defecto o que acepte `NULL`, o un índice: sin problema;
+- borrar o renombrar algo que el código actual usa: en **dos PRs**. Primero el código deja de usarlo; cuando eso está en producción, otro PR con la migración que lo borra;
+- quien revisa el PR mira la migración con el mismo cuidado que el código: se va a aplicar sola.
+
 
 ---
 

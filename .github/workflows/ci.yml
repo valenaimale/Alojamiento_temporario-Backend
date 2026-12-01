@@ -5,7 +5,7 @@
 #   lint → tests (unitarios + integración contra MySQL y Mailpit reales) → build de la imagen de producción
 #
 # Despliegue continuo (CD): solo en un push a main (o sea, al mergear un PR) y solo si todo lo anterior pasó:
-#   preparar esquema en Aiven → deploy a Railway → verificación de producción → smoke con el navegador
+#   migrar la base de Aiven → deploy a Railway → verificación de producción → smoke con el navegador
 # Si algo falla antes, el deploy ni se ejecuta y producción sigue con la versión anterior.
 # El despliegue automático de Railway está apagado: la única forma de llegar a producción es este pipeline.
 #
@@ -107,8 +107,8 @@ jobs:
             done
             echo "OK: la imagen no tiene archivos sensibles ni de tests"'
 
-  preparar_esquema:
-    name: Preparar esquema de producción (RF-27)
+  migrar:
+    name: Migrar la base de producción
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [tests, imagen]
     runs-on: ubuntu-latest
@@ -125,9 +125,11 @@ jobs:
           coverage: none
       - name: Instalar dependencias de producción
         run: composer install --no-dev --no-interaction --prefer-dist --no-progress
+      # Aplica todas las migraciones pendientes, antes de desplegar el código que las usa (docs/despliegue.md).
       # Usa los mismos secretos y certificado que el backup de Aiven. Nunca imprime las credenciales.
-      # La migración es aditiva: el backend anterior puede seguir sirviendo durante este paso.
-      - name: Aplicar y verificar RF-27 y su limpieza previa
+      # El backend anterior sigue sirviendo mientras tanto: por eso una migración tiene que poder convivir con él
+      # (agregar columnas o tablas sí; borrar o renombrar lo que el código viejo usa, en dos PRs).
+      - name: Aplicar las migraciones pendientes
         env:
           DB_HOST: ${{ secrets.DB_HOST }}
           DB_PORT: ${{ secrets.DB_PORT }}
@@ -135,14 +137,14 @@ jobs:
           DB_USER: ${{ secrets.DB_USER }}
           DB_PASS: ${{ secrets.DB_PASS }}
           DB_SSL_CA: certificados/aiven-ca.pem
-        run: php scripts/preparar-despliegue-rf27.php
+        run: php scripts/migrar-produccion.php
 
   desplegar:
     name: Deploy a Railway (producción)
     # solo cuando se actualiza main (un PR mergeado), nunca en otras ramas ni en los PR
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     # solo si los tests y el build pasaron: si alguno falló, este job no se ejecuta
-    needs: [preparar_esquema]
+    needs: [migrar]
     runs-on: ubuntu-latest
     # la herramienta oficial de Railway (CLI), ya instalada en esta imagen
     container: ghcr.io/railwayapp/cli:latest
