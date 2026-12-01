@@ -1,0 +1,30 @@
+<?php
+
+namespace App\Repository;
+
+use App\Database\Conexion;
+
+//Las consultas sobre la tabla pagos: cada fila es un intento de pago de una reserva (confirmado o fallido),
+//con la transacción de la red que lo respalda.
+class PagoRepository
+{
+    //El pago que ya usó esa transacción, como ['reserva_id', 'estado'], o null si nadie la usó todavía
+    public static function porTxHash(string $txHash): ?array
+    {
+        $consulta = Conexion::obtener()->prepare('SELECT reserva_id, estado FROM pagos WHERE tx_hash = ? LIMIT 1');
+        $consulta->execute([$txHash]);
+        $pago = $consulta->fetch();
+        return $pago === false ? null : $pago;
+    }
+
+    //Guarda un intento de pago. $confirmadoEn: el momento en que se confirmó, o null si falló.
+    //Si otra petición guardó la misma transacción al mismo tiempo, MySQL lanza el error 23000 (tx_hash es único).
+    public static function anotar(int $reservaId, string $tipo, string $montoPesos, string $montoWei, string $pesosPorEth,
+                                  string $billetera, int $red, string $txHash, string $estado, string $creadoEn, ?string $confirmadoEn): void
+    {
+        Conexion::obtener()->prepare(
+            'INSERT INTO pagos (reserva_id, tipo, monto_pesos, monto_wei, pesos_por_eth, billetera, red, tx_hash, estado, creado_en, confirmado_en)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([$reservaId, $tipo, $montoPesos, $montoWei, $pesosPorEth, $billetera, $red, $txHash, $estado, $creadoEn, $confirmadoEn]);
+    }
+}
