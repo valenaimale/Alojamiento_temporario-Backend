@@ -7,6 +7,7 @@ use App\Database\Conexion;
 use App\Request\Request;
 use App\Request\Respuesta;
 use App\Validacion\CambioDeFechas;
+use App\Validacion\ComprobanteLiquidacion;
 use App\Validacion\Liquidacion;
 use App\Validacion\PagoDeLiquidacion;
 use App\Validacion\ValidadorFechas;
@@ -268,6 +269,7 @@ class LiquidacionesController
             'tx_hash'  => $fila['tx_hash'],
             'red'      => (int) $fila['tx_red'],
             'simulado' => (int) $fila['tx_red'] !== VerificadorBlockchain::RED_BASE_SEPOLIA,
+            'enlace'   => ComprobanteLiquidacion::enlaceDeTransaccion($fila['tx_hash'], (int) $fila['tx_red']),
         ];
     }
 
@@ -281,6 +283,8 @@ class LiquidacionesController
                     q.porcentaje_comision_plataforma, q.comision_plataforma,
                     q.porcentaje_comision_administrador, q.comision_administrador, q.excepcion, q.importe_propietario,
                     r.estado AS reserva_estado, r.fecha_ingreso, r.fecha_egreso, r.cantidad_personas,
+                    r.cancelada_en, r.cancelada_por, r.motivo_cancelacion, r.excepcion_en, r.fecha_cobro,
+                    r.retencion_mas_de_30, r.retencion_de_15_a_30, r.retencion_menos_de_15,
                     " . CambioDeFechas::importePropio('r') . " AS importe_total,
                     r.extiende_reserva_id, r.cambio_de_reserva_id,
                     t.tx_hash, t.red AS tx_red,
@@ -321,6 +325,8 @@ class LiquidacionesController
             'numero'                         => (int) $fila['id'],
             'estado'                         => $fila['estado'],
             'motivo'                         => $this->motivo($fila),
+            'cancelacion'                    => ComprobanteLiquidacion::cancelacion($fila),
+            'politica'                       => ComprobanteLiquidacion::politica($fila),
             'creado_en'                      => $this->momento($fila['creado_en']),
             'liquidada_en'                   => $this->momento($fila['liquidada_en']),
             'transaccion'                    => $this->transaccion($fila),
@@ -343,6 +349,7 @@ class LiquidacionesController
             'comision_plataforma'            => $fila['comision_plataforma'],
             'comision_administrador'         => $fila['comision_administrador'],
             'excepcion'                      => $fila['excepcion'],//lo que le devolvió al huésped de su parte (#65)
+            'excepcion_en'                   => $this->momento($fila['excepcion_en']),
             'importe_propietario'            => $fila['importe_propietario'],
             'faltante'                       => $this->faltante($fila),
             'faltan_billeteras'              => $this->faltanBilleteras($fila),
@@ -358,6 +365,8 @@ class LiquidacionesController
             'numero'            => (int) $fila['id'],
             'estado'            => $fila['estado'],
             'motivo'            => $this->motivo($fila),
+            'cancelacion'       => ComprobanteLiquidacion::cancelacion($fila),
+            'politica'          => ComprobanteLiquidacion::politica($fila),
             'creado_en'         => $this->momento($fila['creado_en']),
             'liquidada_en'      => $this->momento($fila['liquidada_en']),
             'transaccion'       => $this->transaccion($fila),
@@ -377,6 +386,11 @@ class LiquidacionesController
             'comision'          => $fila['comision_administrador'],
             'faltante'          => $this->faltante($fila),
             'faltan_billeteras' => $this->faltanBilleteras($fila),
+            //sin estos datos no puede facturar su comisión aparte (RF-19): el comprobante se lo avisa
+            'faltan_datos_para_facturar' => ComprobanteLiquidacion::faltanDatosParaFacturar(
+                $fila['administrador_cuit'],
+                $fila['administrador_dni']
+            ),
             'sin_valor_fiscal'  => true,
         ];
     }
@@ -389,6 +403,7 @@ class LiquidacionesController
     {
         return [
             'id'            => (int) $fila['reserva_id'],
+            'estado'        => $fila['reserva_estado'],//cómo terminó: finalizada, cancelada o no_show
             'extiende_reserva_id' => $fila['extiende_reserva_id'] === null ? null : (int) $fila['extiende_reserva_id'],
             //si es lo pagado al cambiar las fechas (RF-27), la reserva que cambió; null si no
             'cambio_de_reserva_id' => $fila['cambio_de_reserva_id'] === null ? null : (int) $fila['cambio_de_reserva_id'],
