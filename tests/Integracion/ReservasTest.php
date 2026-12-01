@@ -263,6 +263,7 @@ final class ReservasTest extends CasoDeIntegracion
         $this->assertSame(200, $respuesta->codigo, $respuesta->cuerpo);
         $alojamiento = [
             'id' => $unidadId, 'nombre' => 'Cabaña del Mar', 'localidad' => 'Las Grutas', 'provincia' => 'Río Negro',
+            'hora_check_in' => '14:00', 'hora_check_out' => '10:00',
             'foto_principal' => 'https://res.cloudinary.com/ynclnyuh/image/upload/unidades/prueba.jpg',
         ];
         $this->assertSame(['reservas' => [

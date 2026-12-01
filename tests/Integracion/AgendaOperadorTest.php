@@ -53,7 +53,8 @@ final class AgendaOperadorTest extends CasoDeIntegracion
             'egreso_original' => $this->fecha('+13 days'), 'extensiones' => [],
             'limite_ingreso' => $this->fecha('+11 days') . 'T17:00:00Z',
             'estadia' => null, 'saldo_pagado' => false, 'puede_registrar_ingreso' => false, 'puede_registrar_egreso' => false,
-            'unidad' => ['id' => $suya, 'nombre' => 'Casa del Bosque', 'hora_check_in' => '14:00', 'direccion' => 'Los Alerces 450', 'localidad' => 'Las Grutas', 'provincia' => 'Río Negro'],
+            'unidad' => ['id' => $suya, 'nombre' => 'Casa del Bosque', 'hora_check_in' => '14:00', 'hora_check_out' => '10:00',
+                         'direccion' => 'Los Alerces 450', 'localidad' => 'Las Grutas', 'provincia' => 'Río Negro'],
         ], $reservas[1]);
         $this->assertStringNotContainsString('importe', $respuesta->cuerpo);//RN-19: el operador nunca ve montos
         $this->assertStringNotContainsString('210000', $respuesta->cuerpo);

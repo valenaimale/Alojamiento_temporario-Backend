@@ -132,7 +132,8 @@ class ReservasController
                     r.extiende_reserva_id, r.cambio_de_reserva_id, r.importe_sin_descuento, r.porcentaje_descuento, r.no_show_en, r.huesped_id,
                     r.grupo_id, ug.titulo AS grupo_titulo,
                     e.ingreso_en, e.egreso_en,
-                    u.id AS unidad_id, u.nombre AS unidad_nombre, l.nombre AS localidad, l.provincia, f.url AS foto_principal
+                    u.id AS unidad_id, u.nombre AS unidad_nombre, u.hora_check_in, u.hora_check_out,
+                    l.nombre AS localidad, l.provincia, f.url AS foto_principal
              FROM reservas r
              JOIN unidades u ON u.id = r.unidad_id
              JOIN localidades l ON l.id = u.localidad_id
@@ -198,6 +199,9 @@ class ReservasController
                     'nombre'         => $fila['unidad_nombre'],
                     'localidad'      => $fila['localidad'],
                     'provincia'      => $fila['provincia'],
+                    //desde qué hora puede entrar y hasta cuál quedarse: lo mismo que dice el mail de la reserva
+                    'hora_check_in'  => substr($fila['hora_check_in'], 0, 5),
+                    'hora_check_out' => substr($fila['hora_check_out'], 0, 5),
                     'foto_principal' => $fila['foto_principal'],
                 ],
             ];

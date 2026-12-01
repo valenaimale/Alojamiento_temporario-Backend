@@ -57,6 +57,8 @@ final class AlojamientoTest extends CasoDeIntegracion
                     'https://res.cloudinary.com/ynclnyuh/image/upload/unidades/prueba.jpg',
                 ],
                 'deposito_garantia' => '50000.00',
+                'hora_check_in'     => '14:00',
+                'hora_check_out'    => '10:00',
                 'porcentaje_sena'   => '20.00',
                 'politica'          => [
                     'retencion_mas_de_30'   => '30.00',

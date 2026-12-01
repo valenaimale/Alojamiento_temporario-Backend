@@ -20,18 +20,20 @@ class AvisoPagoMail
     //menos de 15 días), o null si no queda saldo. Desde la seña se le avisa hasta cuándo puede pagarlo, sin días de
     //gracia, y qué pasa si no lo paga (decisiones #23 y #75).
     //$pagoTotal: reservó con 5 días o menos y pagó todo junto (#75): no le queda saldo.
-    public static function senaConfirmada(array $huesped, string $unidad, string $ingreso, string $egreso, string $monto, ?array $saldo = null, bool $pagoTotal = false): void
+    //$horarios: ['check_in' => '14:00', 'check_out' => '10:00'], los de la unidad, o null si no se saben.
+    public static function senaConfirmada(array $huesped, string $unidad, string $ingreso, string $egreso, string $monto, ?array $saldo = null, bool $pagoTotal = false, ?array $horarios = null): void
     {
         $estadia = "de tu estadía en $unidad, del " . self::dia($ingreso) . ' al ' . self::dia($egreso);
+        $aviso = self::horarios($horarios);
         if ($pagoTotal) {
             $texto = 'Recibimos el pago del total (' . self::pesos($monto) . ") $estadia. Tu reserva está confirmada y paga:"
                 . ' como reservaste con 5 días o menos de anticipación, no te queda saldo por pagar.';
-            self::avisar($huesped, "Tu reserva en $unidad está confirmada", $texto);
+            self::avisar($huesped, "Tu reserva en $unidad está confirmada", $texto . $aviso);
             return;
         }
         $texto = 'Recibimos el pago de la seña (' . self::pesos($monto) . ") $estadia. Tu reserva está confirmada.";
         if ($saldo === null) {
-            self::avisar($huesped, "Tu reserva en $unidad está confirmada", $texto);
+            self::avisar($huesped, "Tu reserva en $unidad está confirmada", $texto . $aviso);
             return;
         }
         $texto .= ' Te queda pagar el saldo de ' . self::pesos($saldo['monto']) . '. Lo podés pagar desde ya, desde tus reservas,'
@@ -41,7 +43,7 @@ class AvisoPagoMail
             . self::porcentaje($saldo['retencion']) . ' de la seña y se te devuelve el resto.'
             . ' Si es la primera vez que pagás con billetera, la guía "Cómo pagar" te explica los pasos: '
             . Config::obtener('app.url_front') . self::GUIA_PAGOS;
-        self::avisar($huesped, "Tu reserva en $unidad está confirmada", $texto);
+        self::avisar($huesped, "Tu reserva en $unidad está confirmada", $texto . $aviso);
     }
 
     //"No pudimos confirmar el pago de la seña de tu reserva en Cabaña del Mar"
@@ -59,13 +61,13 @@ class AvisoPagoMail
     }
 
     //"Recibimos el pago del saldo de tu reserva en Cabaña del Mar"
-    public static function saldoConfirmado(array $huesped, string $unidad, string $ingreso, string $monto): void
+    public static function saldoConfirmado(array $huesped, string $unidad, string $ingreso, string $monto, ?array $horarios = null): void
     {
         self::avisar(
             $huesped,
             "Recibimos el pago del saldo de tu reserva en $unidad",
             'Recibimos el pago del saldo ($' . number_format((float) $monto, 2, ',', '.') . ") de tu estadía en $unidad. "
-                . 'Tu reserva está paga: te esperamos el ' . self::dia($ingreso) . '.'
+                . 'Tu reserva está paga: te esperamos el ' . self::dia($ingreso) . '.' . self::horarios($horarios)
         );
     }
 
@@ -82,6 +84,17 @@ class AvisoPagoMail
             "No pudimos confirmar el pago del saldo de tu reserva en $unidad",
             "El pago del saldo de tu reserva en $unidad no se pudo confirmar: $motivo.$plazo"
         );
+    }
+
+    //Los horarios de la unidad, como se leen al final del mail, o '' si no se saben: en una reserva grupal las
+    //unidades pueden tener horarios distintos, y ahí es mejor no decir ninguno que decir el de una sola.
+    private static function horarios(?array $horarios): string
+    {
+        if ($horarios === null) {
+            return '';
+        }
+        return " Podés entrar desde las {$horarios['check_in']} del día de ingreso, y el día de salida el alojamiento"
+            . " queda libre a las {$horarios['check_out']}.";
     }
 
     //"2026-12-05" → "05/12/2026"

@@ -42,9 +42,9 @@ class UnidadesController
         $valores = $this->valoresPorDefecto();
 
         $consulta = Conexion::obtener()->prepare(
-            'INSERT INTO unidades (propietario_id, localidad_id, nombre, direccion, capacidad, caracteristicas, hora_check_in, latitud, longitud, barrio, metros_playa, metros_centro, deposito_garantia,
+            'INSERT INTO unidades (propietario_id, localidad_id, nombre, direccion, capacidad, caracteristicas, hora_check_in, hora_check_out, latitud, longitud, barrio, metros_playa, metros_centro, deposito_garantia,
                                    porcentaje_sena, retencion_mas_de_30, retencion_de_15_a_30, retencion_menos_de_15)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $consulta->execute([
             $_SESSION['usuario']['id'],//el dueño sale siempre de la sesión, nunca de lo que manda el front
@@ -54,6 +54,7 @@ class UnidadesController
             $unidad['capacidad'],
             $unidad['caracteristicas'],
             $unidad['hora_check_in'],
+            $unidad['hora_check_out'],
             ...array_values($unidad['ubicacion']),
             $deposito,
             $valores['porcentaje_sena'],
@@ -121,6 +122,7 @@ class UnidadesController
             'capacidad'          => (int) $unidad['capacidad'],
             'caracteristicas'    => $unidad['caracteristicas'],
             'hora_check_in'      => substr($unidad['hora_check_in'], 0, 5),
+            'hora_check_out'     => substr($unidad['hora_check_out'], 0, 5),
             'deposito_garantia'  => $unidad['deposito_garantia'],
             'estado_publicacion' => $unidad['estado_publicacion'],
             'es_propietario'     => $unidad['es_propietario'],
@@ -137,6 +139,7 @@ class UnidadesController
         $unidad = PermisosUnidad::delPropietario($datos['unidad_id'] ?? '');//el administrador recibe 404
 
         if (!array_key_exists('hora_check_in', $datos)) $datos['hora_check_in'] = substr($unidad['hora_check_in'], 0, 5);
+        if (!array_key_exists('hora_check_out', $datos)) $datos['hora_check_out'] = substr($unidad['hora_check_out'], 0, 5);
         $incluyeUbicacion = (bool) Ubicacion::publica($datos);
         $nuevos = $this->validarDatos($datos);
         if (isset($nuevos['error'])) {
@@ -145,7 +148,7 @@ class UnidadesController
 
         $camposMapa = $incluyeUbicacion ? ', latitud = ?, longitud = ?, barrio = ?, metros_playa = ?, metros_centro = ?' : '';
         $consulta = Conexion::obtener()->prepare(
-            'UPDATE unidades SET nombre = ?, localidad_id = ?, direccion = ?, capacidad = ?, caracteristicas = ?, hora_check_in = ?' . $camposMapa . ' WHERE id = ?'
+            'UPDATE unidades SET nombre = ?, localidad_id = ?, direccion = ?, capacidad = ?, caracteristicas = ?, hora_check_in = ?, hora_check_out = ?' . $camposMapa . ' WHERE id = ?'
         );
         $consulta->execute([
             $nuevos['nombre'],
@@ -154,6 +157,7 @@ class UnidadesController
             $nuevos['capacidad'],
             $nuevos['caracteristicas'],
             $nuevos['hora_check_in'],
+            $nuevos['hora_check_out'],
             ...($incluyeUbicacion ? array_values($nuevos['ubicacion']) : []),
             $unidad['id'],
         ]);
@@ -206,8 +210,14 @@ class UnidadesController
         }
 
         $horaCheckIn = array_key_exists('hora_check_in', $datos) ? $datos['hora_check_in'] : '14:00';
-        if (!is_string($horaCheckIn) || !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/D', $horaCheckIn)) {
+        if (!self::esHoraDelDia($horaCheckIn)) {
             return ['error' => 'El horario de check-in debe tener el formato HH:MM, entre 00:00 y 23:59'];
+        }
+
+        //el check-out puede ser anterior al check-in y está bien: se sale a la mañana y se entra a la tarde
+        $horaCheckOut = array_key_exists('hora_check_out', $datos) ? $datos['hora_check_out'] : '10:00';
+        if (!self::esHoraDelDia($horaCheckOut)) {
+            return ['error' => 'El horario de check-out debe tener el formato HH:MM, entre 00:00 y 23:59'];
         }
 
         $ubicacion = Ubicacion::validar($datos);
@@ -218,12 +228,19 @@ class UnidadesController
         return [
             'ubicacion' => $ubicacion,
             'hora_check_in'   => $horaCheckIn,
+            'hora_check_out'  => $horaCheckOut,
             'nombre'          => $nombre,
             'localidad_id'    => $localidadId,
             'direccion'       => $direccion,
             'capacidad'       => $capacidad,
             'caracteristicas' => $caracteristicas === '' ? null : $caracteristicas,//vacío = sin características
         ];
+    }
+
+    //Una hora del día escrita como HH:MM, de 00:00 a 23:59
+    private static function esHoraDelDia(mixed $valor): bool
+    {
+        return is_string($valor) && preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/D', $valor) === 1;
     }
 
     //El id de la localidad si existe y está activa; si no, null (una localidad dada de baja no recibe unidades nuevas)
