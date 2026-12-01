@@ -240,6 +240,12 @@ class PagosController
         return null;
     }
 
+    //Los horarios de la unidad de la reserva, para los mails: desde qué hora puede entrar y hasta cuándo quedarse
+    private static function horariosDe(array $reserva): array
+    {
+        return ['check_in' => substr($reserva['hora_check_in'], 0, 5), 'check_out' => substr($reserva['hora_check_out'], 0, 5)];
+    }
+
     //El pago entró: le avisa por mail al huésped (y al propietario, si es un cambio de fechas, una extensión o una
     //reserva nueva) y responde 200.
     private function responderConfirmado(array $pago): void
@@ -259,13 +265,13 @@ class PagosController
             //reservó con 5 días o menos y la seña fue el total (#75)
             $pagoTotal = $reserva['monto_faltante'] !== null && bccomp($reserva['monto_faltante'], '0', 2) === 0;
             //decisiones #23 y #75: desde la seña se le avisa hasta cuándo puede pagar el saldo y qué pasa si no lo paga
-            AvisoPagoMail::senaConfirmada($huesped, $unidad, $reserva['fecha_ingreso'], $reserva['fecha_egreso'], $pago['monto_pesos'], $this->saldoDelAviso($reserva), $pagoTotal);
+            AvisoPagoMail::senaConfirmada($huesped, $unidad, $reserva['fecha_ingreso'], $reserva['fecha_egreso'], $pago['monto_pesos'], $this->saldoDelAviso($reserva), $pagoTotal, self::horariosDe($reserva));
             ReservaNuevaMail::avisar([(int) $reserva['id']]);//al propietario y a su administrador: entró una reserva
             $ok = $pagoTotal
                 ? "Pagaste el total: tu reserva en $unidad está confirmada y paga"
                 : "Pagaste la seña: tu reserva en $unidad está confirmada";
         } else {
-            AvisoPagoMail::saldoConfirmado($huesped, $unidad, $reserva['fecha_ingreso'], $pago['monto_pesos']);
+            AvisoPagoMail::saldoConfirmado($huesped, $unidad, $reserva['fecha_ingreso'], $pago['monto_pesos'], self::horariosDe($reserva));
             $ok = "Pagaste el saldo: tu reserva en $unidad está paga";
         }
 
@@ -374,7 +380,7 @@ class PagosController
         }
         $consulta = Conexion::obtener()->prepare(
             'SELECT r.id, r.estado, r.bloqueo_expira_en, r.extiende_reserva_id, r.cambio_de_reserva_id, r.importe_sena, r.monto_faltante, r.fecha_cobro, r.retencion_menos_de_15,
-                    r.fecha_ingreso, r.fecha_egreso, r.grupo_id, u.nombre AS unidad_nombre
+                    r.fecha_ingreso, r.fecha_egreso, r.grupo_id, u.nombre AS unidad_nombre, u.hora_check_in, u.hora_check_out
              FROM reservas r JOIN unidades u ON u.id = r.unidad_id
              WHERE r.id = ? AND r.huesped_id = ?' . ($bloquear ? ' FOR UPDATE' : '')
         );

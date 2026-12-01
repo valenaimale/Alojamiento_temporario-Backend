@@ -54,6 +54,9 @@ class AlojamientoController
                 'caracteristicas'   => $unidad['caracteristicas'],
                 'fotos'             => $fotos,//la primera es la principal
                 'deposito_garantia' => $unidad['deposito_garantia'],//informativo: se cobra y se devuelve por fuera (US2.6)
+                //los horarios de la unidad: el huésped tiene que saber desde qué hora puede entrar y hasta cuál quedarse
+                'hora_check_in'     => substr($unidad['hora_check_in'], 0, 5),
+                'hora_check_out'    => substr($unidad['hora_check_out'], 0, 5),
                 'porcentaje_sena'   => $unidad['porcentaje_sena'],
                 'politica'          => [
                     'retencion_mas_de_30'   => $unidad['retencion_mas_de_30'],

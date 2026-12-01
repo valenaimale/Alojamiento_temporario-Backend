@@ -298,6 +298,7 @@ final class UnidadesTest extends CasoDeIntegracion
             'capacidad'          => 4,
             'caracteristicas'    => 'Con parrilla',
             'hora_check_in'      => '14:00',
+            'hora_check_out'     => '10:00',
             'deposito_garantia'  => '15000.00',
             'estado_publicacion' => 'borrador',
             'es_propietario'     => true,

@@ -195,6 +195,7 @@ Qué significa cada campo nuevo (La 25):
 | `saldo_pagado` | `true` si la reserva no debe nada (`monto_faltante` en 0). Sin el saldo pago no se puede registrar el ingreso (decisión #25). |
 | `puede_registrar_ingreso` | `true` si está confirmada, sin ingreso, con el saldo pago, ya es el día del ingreso y no venció `limite_ingreso`. |
 | `unidad.hora_check_in` | El horario de check-in de la unidad, `"HH:MM"` en hora de Argentina. |
+| `unidad.hora_check_out` | El horario de check-out, `"HH:MM"`: hasta qué hora se queda el huésped que sale ese día. |
 
 ## No-show (decisión #67)
 

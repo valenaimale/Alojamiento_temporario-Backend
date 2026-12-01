@@ -22,7 +22,8 @@ class AgendaOperadorController
         //Las estadías sin egreso real siguen visibles aunque pase su egreso previsto.
         $consulta = Conexion::obtener()->prepare(
             "SELECT r.id, r.estado, r.fecha_ingreso, r.fecha_egreso, r.cantidad_personas, r.monto_faltante, h.nombre AS huesped,
-                    u.id AS unidad_id, u.nombre AS unidad_nombre, u.direccion, u.hora_check_in, l.nombre AS localidad, l.provincia,
+                    u.id AS unidad_id, u.nombre AS unidad_nombre, u.direccion, u.hora_check_in, u.hora_check_out,
+                    l.nombre AS localidad, l.provincia,
                     e.ingreso_en, e.egreso_en, e.estado_ingreso, e.notas_ingreso, e.estado_egreso, e.notas_egreso
              FROM reservas r
              JOIN unidades u ON u.id = r.unidad_id
@@ -86,6 +87,7 @@ class AgendaOperadorController
                     'id'        => (int) $fila['unidad_id'],
                     'nombre'    => $fila['unidad_nombre'],
                     'hora_check_in' => substr($fila['hora_check_in'], 0, 5),
+                    'hora_check_out' => substr($fila['hora_check_out'], 0, 5),//hasta qué hora se queda el que sale
                     'direccion' => $fila['direccion'],//el operador va a la unidad: necesita la dirección
                     'localidad' => $fila['localidad'],
                     'provincia' => $fila['provincia'],

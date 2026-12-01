@@ -227,6 +227,32 @@ final class EstadiasYLibroTest extends CasoDeIntegracion
         $this->assertSame('18:30', $c->get('/unidades/datos', ['id' => $id])->json()['unidad']['hora_check_in']);
     }
 
+    //El horario de check-out es de la unidad, como el de check-in, y el huésped lo necesita para saber hasta cuándo
+    //puede quedarse. Puede ser anterior al de check-in y está bien: se sale a la mañana y se entra a la tarde.
+    public function testHorarioDeCheckOutSeValidaPersisteYPreservaAlEditar(): void
+    {
+        $propietario = $this->crearPropietarioEnBase();
+        $c = $this->iniciarSesion($propietario['mail']);
+        $datos = ['nombre' => 'Casa con salida', 'direccion' => 'Calle 456', 'capacidad' => 4, 'localidad_id' => 1];
+        foreach (['24:00', '9:00', '12:60', '10:00:00', null, ['10:00']] as $hora) {
+            $r = $c->post('/unidades/crear', $datos + ['hora_check_out' => $hora]);
+            $this->assertSame(422, $r->codigo, $r->cuerpo);
+        }
+        $r = $c->post('/unidades/crear', $datos);
+        $this->assertSame(201, $r->codigo, $r->cuerpo);
+        $id = $r->json()['id'];
+        $this->assertSame('10:00', $c->get('/unidades/datos', ['id' => $id])->json()['unidad']['hora_check_out']);
+
+        $r = $c->post('/unidades/editar', $datos + ['unidad_id' => $id, 'hora_check_out' => '11:30']);
+        $this->assertSame(200, $r->codigo, $r->cuerpo);
+        $this->assertSame('11:30', $c->get('/unidades/datos', ['id' => $id])->json()['unidad']['hora_check_out']);
+        //editar sin mandarlo no lo pisa, como pasa con el de check-in
+        $this->assertSame(200, $c->post('/unidades/editar', $datos + ['unidad_id' => $id])->codigo);
+        $unidad = $c->get('/unidades/datos', ['id' => $id])->json()['unidad'];
+        $this->assertSame('11:30', $unidad['hora_check_out']);
+        $this->assertSame('14:00', $unidad['hora_check_in']);//cambiar uno no toca el otro
+    }
+
     public function testLibroSeGuardaParcialYCompletoConControlDeVersion(): void
     {
         $s = $this->escenario('+2 days'); $c = $this->iniciarSesion($s['titular']['mail']);
