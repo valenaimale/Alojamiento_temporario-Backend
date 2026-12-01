@@ -27,9 +27,11 @@ class BloqueosController
         $unidad = PermisosUnidad::delPropietarioOAdministrador(Request::parametroGet('id'));//si no puede, responde y corta acá
 
         $consulta = Conexion::obtener()->prepare(
-            'SELECT b.id, b.fecha_desde, b.fecha_hasta, b.motivo, b.detalle, u.nombre AS creado_por
+            'SELECT b.id, b.fecha_desde, b.fecha_hasta, b.motivo, b.detalle, u.nombre AS creado_por,
+                    c.nombre AS calendario
              FROM bloqueos_calendario b
              JOIN usuarios u ON u.id = b.creado_por
+             LEFT JOIN calendarios_externos c ON c.id = b.calendario_id
              WHERE b.unidad_id = ? AND b.fecha_hasta >= ?
              ORDER BY b.fecha_desde'
         );
@@ -38,6 +40,8 @@ class BloqueosController
 
         foreach ($bloqueos as &$bloqueo) {
             $bloqueo['id'] = (int) $bloqueo['id'];//MySQL lo devuelve como texto
+            //'calendario' es el nombre del calendario externo que lo creó (US3.5), o null si lo cargó una persona:
+            //esos no se liberan a mano, porque la próxima sincronización los volvería a poner
         }
 
         Respuesta::json(['bloqueos' => $bloqueos]);
@@ -128,11 +132,17 @@ class BloqueosController
         }
 
         $pdo = Conexion::obtener();
-        $consulta = $pdo->prepare('SELECT fecha_desde, fecha_hasta FROM bloqueos_calendario WHERE id = ? AND unidad_id = ?');
+        $consulta = $pdo->prepare('SELECT fecha_desde, fecha_hasta, calendario_id FROM bloqueos_calendario WHERE id = ? AND unidad_id = ?');
         $consulta->execute([$bloqueoId, $unidad['id']]);
         $bloqueo = $consulta->fetch();
         if ($bloqueo === false) {//no existe, o es de otra unidad
             return Respuesta::error('No encontramos ese bloqueo', 404);
+        }
+
+        //los que sincroniza un calendario externo (US3.5) no se liberan a mano: la próxima sincronización los
+        //volvería a poner. Para sacarlos hay que liberar la fecha en la otra plataforma, o borrar el calendario.
+        if ($bloqueo['calendario_id'] !== null) {
+            return Respuesta::error('Esas noches vienen de un calendario externo: liberalas en esa plataforma, o borrá el calendario', 409);
         }
 
         $hoy = ValidadorFechas::hoy();
