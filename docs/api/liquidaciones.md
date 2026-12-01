@@ -129,6 +129,39 @@ Lo pueden pedir el propietario de la unidad, el administrador de esa liquidació
 
 Los dos traen `"sin_valor_fiscal": true`: el front tiene que mostrarlo al pie. También traen `motivo` y `transaccion`, como los listados. Y los dos traen la billetera de cobro de cada parte (`propietario.billetera`, `administrador.billetera`) y `faltan_billeteras`, porque es parte de cómo se le paga.
 
+Además de los importes, el comprobante trae lo que explica **por qué** se liquidó así:
+
+| Campo | Qué es |
+|---|---|
+| `reserva.estado` | Cómo terminó la reserva: `finalizada`, `cancelada` o `no_show`. Va también en los listados |
+| `cancelacion` | `{"por": "huesped"\|"propietario"\|"plataforma", "motivo": "…"\|null, "cuando": "…Z"}`, o `null` si no se canceló |
+| `politica` | La política de cancelación que decidió lo que se retuvo, o `null` si esta liquidación no pasó por ninguna (una estadía, una extensión o un cambio de fechas). Ver abajo |
+| `excepcion_en` | Cuándo el propietario decidió la excepción (#65), o `null`. El importe ya venía en `excepcion` |
+| `transaccion.enlace` | La URL de la transacción en BaseScan, o `null` si todavía no salió o si fue simulada (la red local no tiene explorador). Lo arma el back, que es el que sabe en qué red salió |
+| `faltan_datos_para_facturar` | **Solo en el del administrador**: cuáles de `["cuit", "dni"]` no tiene cargados. Sin CUIT no puede facturar su comisión aparte (RF-19), así que el comprobante se lo avisa |
+
+`politica` tiene esta forma:
+
+```json
+{
+  "caso": "cancelacion_huesped",
+  "tramo": "de_15_a_30",
+  "dias_hasta_cobro": 20,
+  "porcentaje_retencion": "50.00",
+  "retenciones": {"mas_de_30": "30.00", "de_15_a_30": "50.00", "menos_de_15": "70.00"}
+}
+```
+
+`caso` dice cuál de las tres situaciones fue, porque cada una se explica distinto:
+
+| `caso` | Cuándo | `tramo` y `porcentaje_retencion` |
+|---|---|---|
+| `cancelacion_huesped` | Canceló el huésped: se retuvo el tramo que le tocaba | Con valor |
+| `cancelacion_sin_politica` | Canceló el propietario o la plataforma: se le devolvió todo (#63) | `null`: no hubo tramo que aplicar |
+| `no_show` | El huésped no se presentó: se retuvo todo lo pagado (#67) | `null` |
+
+El tramo se mide **el día en que canceló** contra `fecha_cobro`, con los mismos cortes que la devolución (`Devolucion::tramo`): si se midiera contra hoy, el comprobante de una cancelación vieja diría un tramo y la plata devuelta otro. `retenciones` son los tres porcentajes que el huésped aceptó al reservar, y van siempre: son los que justifican la retención en un comprobante que se imprime.
+
 | Código | Cuerpo | Cuándo |
 |---|---|---|
 | `200` | `{"comprobante": {...}}` | |
