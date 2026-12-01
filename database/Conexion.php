@@ -62,6 +62,33 @@ class Conexion
         return self::$pdo;
     }
 
+    //Corre $trabajo adentro de una transacción y devuelve lo que devuelva. Si termina bien, confirma (commit); si
+    //lanza cualquier excepción (también un ErrorDeNegocio), vuelve todo atrás (rollBack) y la deja seguir, para que
+    //la responda el Router. Las transacciones se abren solo en los services (ver docs/arquitectura.md).
+    //
+    //Si ya hay una transacción abierta (un service que llama a otro), $trabajo corre adentro de esa y no la cierra:
+    //la confirma o la vuelve atrás quien la abrió. MySQL no tiene transacciones anidadas.
+    //$pdo: la conexión a usar; por defecto, la de obtener() (los tests pasan una simulada).
+    public static function enTransaccion(callable $trabajo, ?PDO $pdo = null): mixed
+    {
+        $pdo ??= self::obtener();
+        if ($pdo->inTransaction()) {
+            return $trabajo($pdo);
+        }
+
+        $pdo->beginTransaction();
+        try {
+            $resultado = $trabajo($pdo);
+            $pdo->commit();
+            return $resultado;
+        } catch (\Throwable $problema) {
+            if ($pdo->inTransaction()) {//un DDL o un error de MySQL pudo haberla cerrado ya
+                $pdo->rollBack();
+            }
+            throw $problema;
+        }
+    }
+
     //Lee una variable de entorno sin los espacios del principio y del final (es fácil que se cuelen
     //al cargarla en el panel de Railway, y un " alojamiento" con espacio no es la base "alojamiento").
     //Devuelve null si no está definida o está vacía.

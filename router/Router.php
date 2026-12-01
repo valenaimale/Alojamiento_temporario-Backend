@@ -4,10 +4,13 @@ namespace App\Router;
 use App\Request\Request;
 use App\Exceptions\RouteNotFoundException;
 use App\Exceptions\DatosInvalidosException;
+use App\Exceptions\ErrorDeNegocio;
+use App\Request\Respuesta;
 use App\Log\Log;
 
 //El Router recibe cada petición, busca qué controlador y qué método la atienden (por método HTTP y ruta)
 //y lo ejecuta. Si algo falla, responde el error que corresponde (404, 422 o 500) y lo deja en el log.
+//Un ErrorDeNegocio (lo lanzan los services y los models) se responde con su mensaje y su código, sin log.
 class Router {
     private $routes = [];
     public string $notFound = 'not_found';
@@ -53,6 +56,10 @@ class Router {
         catch (DatosInvalidosException $e){//los datos no tienen la forma esperada: es un error del cliente (422), no del servidor
             $valorcontrolleraction = $this->getController($this->datosInvalidos);
             $this->call($valorcontrolleraction[0], $valorcontrolleraction[1]);
+        }
+
+        catch (ErrorDeNegocio $e){//una regla del negocio no deja hacerlo: el mensaje es para el usuario y no es un error del servidor
+            Respuesta::error($e->getMessage(), $e->codigoHttp(), $e->extra());
         }
 
         catch (\Throwable $e){//Throwable atrapa tanto Exception como Error (ej: clase o metodo inexistente)
