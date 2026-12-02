@@ -231,7 +231,7 @@ De a un módulo por PR, sin cambios de comportamiento, con la suite completa y l
 | Orden | Módulo | Qué incluye | Por qué en este orden |
 |---|---|---|---|
 | 0 | **Base** ✅ | `services/`, `models/`, `infraestructura/` en `composer.json`; `ErrorDeNegocio` atrapado en el router; `Conexion::enTransaccion`; este documento | Lo que necesitan todos los demás |
-| 1 | **Pagos y reservas** (en tres PRs: pagos ✅, reservas ✅, grupales) | `PagosController`, `ReservasController`, `ReservasGrupalesController` → `PagoService`, `ReservaService`, `ReservaGrupalService`; model `Reserva`; `ReservaRepository`, `PagoRepository` | Es el módulo más grande y el que más mezcla; ya tiene los repositories del profe y el refactor de Agustina (#57) |
+| 1 | **Pagos y reservas** ✅ (en tres PRs: pagos, reservas y grupales) | `PagosController`, `ReservasController`, `ReservasGrupalesController` → `PagoService`, `ReservaService`, `ReservaGrupalService`; model `Reserva`; `ReservaRepository`, `PagoRepository` | Es el módulo más grande y el que más mezcla; ya tiene los repositories del profe y el refactor de Agustina (#57) |
 | 2 | **Cancelaciones y liquidaciones** | `CancelacionConDevolucion`, `Devolucion`, `PagoDeLiquidacion`, `Liquidacion`, `LiquidacionesController` | Dependen de reservas y pagos |
 | 3 | **Unidades** | Unidades, fotos, temporadas, precios, bloqueos, descuentos, publicación, unidades grupales | Mucho SQL en controllers, poca regla |
 | 4 | **Cuentas** | Registro, sesión, OAuth, verificación de mail, recuperación, backoffice | Lo que menos cambia |
