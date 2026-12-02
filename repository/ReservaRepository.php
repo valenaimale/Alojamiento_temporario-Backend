@@ -4,6 +4,7 @@ namespace App\Repository;
 
 use App\Database\Conexion;
 use App\Models\Reserva;
+use App\Validacion\VencimientoReserva;
 
 //Las consultas sobre reservas: buscarlas y sus transiciones de estado, compartidas entre el pago de una reserva común
 //y el de una grupal.
@@ -23,6 +24,98 @@ class ReservaRepository
         $consulta->execute([$id, $huespedId]);
         $fila = $consulta->fetch();
         return $fila === false ? null : Reserva::desdeFila($fila);
+    }
+
+    //Las reservas del huésped para Mis reservas (todas, también las canceladas y expiradas), de la más nueva a la más
+    //vieja, con su unidad, su estadía y su grupo. Las reservas de pago de un cambio de fechas no vienen sueltas.
+    //Son filas para mostrar: una lista no aplica reglas, por eso no se arma como model.
+    public static function paraMisReservas(int $huespedId): array
+    {
+        $consulta = Conexion::obtener()->prepare(
+            'SELECT r.id, r.estado, r.bloqueo_expira_en, r.fecha_ingreso, r.fecha_egreso, r.cantidad_personas, r.importe_total, r.importe_sena,
+                    r.monto_faltante, r.fecha_cobro, r.cancelada_por, r.motivo_cancelacion, r.excepcion,
+                    r.extiende_reserva_id, r.cambio_de_reserva_id, r.importe_sin_descuento, r.porcentaje_descuento, r.no_show_en, r.huesped_id,
+                    r.grupo_id, ug.titulo AS grupo_titulo,
+                    e.ingreso_en, e.egreso_en,
+                    u.id AS unidad_id, u.nombre AS unidad_nombre, u.hora_check_in, u.hora_check_out,
+                    l.nombre AS localidad, l.provincia, f.url AS foto_principal
+             FROM reservas r
+             JOIN unidades u ON u.id = r.unidad_id
+             JOIN localidades l ON l.id = u.localidad_id
+             LEFT JOIN fotos_unidad f ON f.unidad_id = u.id AND f.orden = 0
+             LEFT JOIN estadias e ON e.reserva_id = r.id
+             LEFT JOIN grupos_reserva g ON g.id = r.grupo_id
+             LEFT JOIN unidades_grupales ug ON ug.id = g.grupal_id
+             WHERE r.huesped_id = ? AND r.cambio_de_reserva_id IS NULL
+             ORDER BY r.fecha_ingreso DESC, r.id DESC'
+        );
+        $consulta->execute([$huespedId]);
+        return $consulta->fetchAll();
+    }
+
+    //La reserva del huésped con lo que hace falta para cancelarla (la política que aceptó, la unidad y su
+    //propietario), o null si no existe o es de otro huésped
+    public static function paraCancelar(int $id, int $huespedId): ?array
+    {
+        $consulta = Conexion::obtener()->prepare(
+            'SELECT r.id, r.estado, r.bloqueo_expira_en, r.fecha_ingreso, r.fecha_egreso, r.fecha_cobro, r.extiende_reserva_id,
+                    r.retencion_mas_de_30, r.retencion_de_15_a_30, r.retencion_menos_de_15,
+                    u.nombre AS unidad_nombre, p.id AS propietario_id, p.nombre AS propietario_nombre, p.mail AS propietario_mail
+             FROM reservas r
+             JOIN unidades u ON u.id = r.unidad_id
+             JOIN usuarios p ON p.id = u.propietario_id
+             WHERE r.id = ? AND r.huesped_id = ?'
+        );
+        $consulta->execute([$id, $huespedId]);
+        $reserva = $consulta->fetch();
+        return $reserva === false ? null : $reserva;
+    }
+
+    //Las reservas en curso y próximas de una unidad (las que ocupan noches y terminan de $hoy en adelante), de la más
+    //cercana a la más lejana, con el nombre del huésped
+    public static function enCursoYProximasDeLaUnidad(int $unidadId, string $hoy): array
+    {
+        $consulta = Conexion::obtener()->prepare(
+            "SELECT r.id, r.estado, r.fecha_ingreso, r.fecha_egreso, r.cantidad_personas, r.importe_total, r.importe_sena,
+                    r.extiende_reserva_id, r.grupo_id, h.nombre AS huesped
+             FROM reservas r
+             JOIN usuarios h ON h.id = r.huesped_id
+             WHERE r.unidad_id = ? AND " . VencimientoReserva::ocupaNoches('r') . " AND r.fecha_egreso >= ?
+               AND r.cambio_de_reserva_id IS NULL
+             ORDER BY r.fecha_ingreso, r.id"
+        );
+        $consulta->execute([$unidadId, $hoy]);
+        return $consulta->fetchAll();
+    }
+
+    //Las reservas de la unidad que canceló el huésped (o la plataforma) y los no-show de las últimas $horas horas,
+    //de la más reciente a la más vieja, con si ya se liquidaron (para la excepción del propietario, #64)
+    public static function canceladasRecientesDeLaUnidad(int $unidadId, int $horas): array
+    {
+        $consulta = Conexion::obtener()->prepare(
+            "SELECT r.id, r.estado, r.fecha_ingreso, r.fecha_egreso, r.cantidad_personas, r.importe_total, r.importe_sena,
+                    r.cancelada_en, r.cancelada_por, r.no_show_en, r.excepcion, r.excepcion_en, h.nombre AS huesped,
+                    EXISTS (SELECT 1 FROM liquidaciones q WHERE q.reserva_id = r.id) AS liquidada
+             FROM reservas r
+             JOIN usuarios h ON h.id = r.huesped_id
+             WHERE r.unidad_id = ? AND r.cambio_de_reserva_id IS NULL
+               AND ((r.estado = 'cancelada' AND r.cancelada_por IN ('huesped', 'plataforma')
+                     AND r.cancelada_en > UTC_TIMESTAMP() - INTERVAL $horas HOUR)
+                 OR (r.estado = 'no_show' AND r.no_show_en > UTC_TIMESTAMP() - INTERVAL $horas HOUR))
+             ORDER BY COALESCE(r.cancelada_en, r.no_show_en) DESC"
+        );
+        $consulta->execute([$unidadId]);
+        return $consulta->fetchAll();
+    }
+
+    //Los nombres de las otras unidades de una reserva grupal, en el orden en que se reservaron
+    public static function otrasUnidadesDelGrupo(int $grupoId, int $reservaId): array
+    {
+        $consulta = Conexion::obtener()->prepare(
+            'SELECT u.nombre FROM reservas r JOIN unidades u ON u.id = r.unidad_id WHERE r.grupo_id = ? AND r.id <> ? ORDER BY r.id'
+        );
+        $consulta->execute([$grupoId, $reservaId]);
+        return $consulta->fetchAll(\PDO::FETCH_COLUMN);
     }
 
     //Vence la seña de una reserva pendiente: las fechas quedan libres de nuevo.
