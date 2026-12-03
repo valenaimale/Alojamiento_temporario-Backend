@@ -2,6 +2,8 @@
 
 namespace App\Validacion;
 
+use App\Models\Devolucion;
+
 //Lo que el comprobante de una liquidación muestra además de los importes (RF-19, RN-25): cómo terminó la reserva,
 //qué política de cancelación se le aplicó, dónde verificar el pago en el explorador de la red y si a quien tiene
 //que facturar le faltan los datos para hacerlo.

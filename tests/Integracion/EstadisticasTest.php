@@ -2,7 +2,7 @@
 
 namespace Tests\Integracion;
 
-use App\Validacion\Devolucion;
+use App\Models\Devolucion;
 use App\Validacion\Estadisticas;
 
 //GET /unidades/estadisticas (RF-12): quién puede verlas, qué temporada muestra por defecto y que los números

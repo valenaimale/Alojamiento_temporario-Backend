@@ -12,7 +12,7 @@ use App\Mail\NoShowMail;
 //pasa SOLA a 'no_show', con no_show_en. No hay una marca manual.
 //Desde ahí se trata igual que una cancelación del huésped con todo pagado (#62):
 //  - se retiene todo lo pagado (la seña sola, o la seña y el saldo);
-//  - el propietario tiene 48 hs desde no_show_en para darle una excepción (ExcepcionDeCancelacion), sin obligación;
+//  - el propietario tiene 48 hs desde no_show_en para darle una excepción (ExcepcionService), sin obligación;
 //  - las noches que quedaban se liberan solas, porque un 'no_show' no ocupa (VencimientoReserva::ocupaNoches);
 //  - lo retenido se liquida (Liquidacion), cuando pasan las 48 hs o el propietario ya decidió.
 //

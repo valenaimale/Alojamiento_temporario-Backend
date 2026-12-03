@@ -2,7 +2,7 @@
 
 namespace Tests\Unitarios;
 
-use App\Validacion\Devolucion;
+use App\Models\Devolucion;
 use App\Validacion\Estadisticas;
 use PHPUnit\Framework\TestCase;
 

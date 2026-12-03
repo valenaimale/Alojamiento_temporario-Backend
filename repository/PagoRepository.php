@@ -27,4 +27,41 @@ class PagoRepository
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([$reservaId, $tipo, $montoPesos, $montoWei, $pesosPorEth, $billetera, $red, $txHash, $estado, $creadoEn, $confirmadoEn]);
     }
+
+    //Lo que el huésped pagó de verdad por la reserva: sus pagos confirmados de los tipos pedidos ('sena', 'saldo'), en
+    //orden, con lo que necesita Devolucion para calcular cuánto devolverle y a qué billetera
+    public static function confirmadosDelHuesped(int $reservaId, array $tipos): array
+    {
+        $marcas = implode(', ', array_fill(0, count($tipos), '?'));
+        $consulta = Conexion::obtener()->prepare(
+            "SELECT tipo, monto_pesos, monto_wei, pesos_por_eth, billetera FROM pagos
+             WHERE reserva_id = ? AND estado = 'confirmado' AND tipo IN ($marcas)
+             ORDER BY id"
+        );
+        $consulta->execute([$reservaId, ...$tipos]);
+        return $consulta->fetchAll();
+    }
+
+    //Anota una devolución al huésped como pendiente, todavía sin transacción (la manda después CancelacionService; si
+    //la red falla, la reintenta scripts/reintentar-devoluciones.php). $devolucion: la de Devolucion. Devuelve su id.
+    public static function anotarDevolucionPendiente(int $reservaId, array $devolucion, int $red, string $creadoEn): int
+    {
+        $pdo = Conexion::obtener();
+        $pdo->prepare(
+            "INSERT INTO pagos (reserva_id, tipo, monto_pesos, monto_wei, pesos_por_eth, billetera, red, tx_hash, estado, creado_en)
+             VALUES (?, 'devolucion', ?, ?, ?, ?, ?, NULL, 'pendiente', ?)"
+        )->execute([
+            $reservaId, $devolucion['devolucion'], $devolucion['devolucion_wei'], $devolucion['pesos_por_eth'],
+            strtolower($devolucion['billetera']), $red, $creadoEn,
+        ]);
+        return (int) $pdo->lastInsertId();
+    }
+
+    //Anota la transacción con la que salió una devolución: confirmada (con el momento) o todavía pendiente
+    public static function anotarEnvio(int $pagoId, string $txHash, bool $confirmada, string $ahora): void
+    {
+        Conexion::obtener()->prepare('UPDATE pagos SET tx_hash = ?, estado = ?, confirmado_en = ? WHERE id = ?')->execute([
+            strtolower($txHash), $confirmada ? 'confirmado' : 'pendiente', $confirmada ? $ahora : null, $pagoId,
+        ]);
+    }
 }

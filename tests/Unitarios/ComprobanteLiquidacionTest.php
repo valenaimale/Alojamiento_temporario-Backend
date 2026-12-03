@@ -3,7 +3,7 @@
 namespace Tests\Unitarios;
 
 use App\Validacion\ComprobanteLiquidacion;
-use App\Validacion\Devolucion;
+use App\Models\Devolucion;
 use App\Validacion\VerificadorBlockchain;
 use PHPUnit\Framework\TestCase;
 

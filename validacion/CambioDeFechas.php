@@ -5,6 +5,7 @@ namespace App\Validacion;
 use App\Database\Conexion;
 use App\Log\Log;
 use App\Mail\CambioDeFechasMail;
+use App\Models\Devolucion;
 use App\Request\Request;
 
 //Cambiar las fechas de una reserva confirmada antes del día del ingreso (RF-27, L2-17 y L2-66). El contrato de la API
@@ -27,7 +28,7 @@ use App\Request\Request;
 //
 //La reserva de pago es plata de la original guardada en otra reserva del contrato: no se muestra como una reserva más
 //(Mis reservas, la agenda, el calendario, las estadísticas, el no-show), se liquida con el ingreso de la original
-//(Liquidacion) y sigue a la original si se cancela o es un no-show (CancelacionConDevolucion, NoShow).
+//(Liquidacion) y sigue a la original si se cancela o es un no-show (CancelacionService, NoShow).
 //
 //Bloqueos: confirmar traba la original y su unidad (como una extensión y una reserva nueva), y pagar la reserva de
 //pago traba primero la original (trabarOriginal), en el mismo orden.
