@@ -468,6 +468,9 @@ final class PagosTest extends CasoDeIntegracion
             'unidad_id' => $this->unidadId, 'ingreso' => $this->fecha('+20 days'), 'egreso' => $this->fecha('+23 days'),
             'personas' => 2, 'acepta_politica' => true,
         ])->json()['reserva']['id'];
+        //Limpia las pendientes de otros tests que ya se vencieron solas (si la suite tarda más que el plazo de pago),
+        //así lo que cuenta después es solo la reserva de este test
+        $this->correrScript('marcar-expiradas.php');
         $this->vencer($vencida);
 
         $this->assertSame([0, "Reservas expiradas sin pagar la seña: 1.\n"], $this->correrScript('marcar-expiradas.php'));
