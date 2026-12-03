@@ -132,7 +132,7 @@ final class RegistroTest extends CasoDeIntegracion
         $this->assertStringStartsWith('Si hay un registro pendiente para', $sinRegistro->json()['ok']);
     }
 
-    //Un propietario guarda en el pendiente sus datos fiscales y bancarios, y se pasan a su cuenta al abrir el enlace
+    //Un propietario guarda en el pendiente sus datos fiscales y su billetera, y se pasan a su cuenta al abrir el enlace
     public function testLosDatosFiscalesEsperanEnElPendiente(): void
     {
         // Arrange
@@ -143,7 +143,7 @@ final class RegistroTest extends CasoDeIntegracion
 
         // Assert
         $fiscales = json_decode($this->pendiente($datos['mail'])['datos_fiscales'], true);
-        $this->assertSame($datos['cbu'], $fiscales['cbu']);
+        $this->assertSame($datos['billetera'], $fiscales['billetera']);
         $this->assertSame(0, (int) $this->pdo()->query('SELECT COUNT(*) FROM propietarios p JOIN usuarios u ON u.id = p.usuario_id WHERE u.dni = ' . $this->pdo()->quote($datos['dni']))->fetchColumn());
     }
 
@@ -192,8 +192,8 @@ final class RegistroTest extends CasoDeIntegracion
         $this->assertSame($dni, $fila['dni']);
     }
 
-    //Un propietario con IVA queda con sus datos fiscales y su cuenta bancaria
-    public function testUnPropietarioQueCobraIvaSeRegistraConSusDatosFiscalesYBancarios(): void
+    //Un propietario con IVA queda con sus datos fiscales y su billetera (ya no hay cuenta bancaria)
+    public function testUnPropietarioQueCobraIvaSeRegistraConSusDatosFiscalesYSuBilletera(): void
     {
         $fiscales = Datos::fiscalesConIva();
         [$cliente, $datos] = $this->registrar('propietario', $fiscales);
@@ -205,17 +205,14 @@ final class RegistroTest extends CasoDeIntegracion
             'cuit'             => $fiscales['cuit'],
             'razon_social'     => $fiscales['razon_social'],
             'domicilio_fiscal' => $fiscales['domicilio_fiscal'],
-            'cbu'              => $datos['cbu'],
-            'alias'            => $datos['alias'],
-            'titular_cuenta'   => $datos['titular_cuenta'],
             'billetera'        => $datos['billetera'],
         ], $respuesta->json()['datos_fiscales']);
     }
 
-    //Épica 2: el administrador también tiene sus datos fiscales y bancarios, en la tabla administradores
-    public function testUnAdministradorSeRegistraConSusDatosFiscalesYBancarios(): void
+    //Épica 2: el administrador también tiene sus datos fiscales y su billetera, en la tabla administradores
+    public function testUnAdministradorSeRegistraConSusDatosFiscalesYSuBilletera(): void
     {
-        [$cliente, $datos, $usuario] = $this->registrar('administrador', ['alias' => '']);
+        [$cliente, $datos, $usuario] = $this->registrar('administrador');
 
         $respuesta = $cliente->get('/datos-fiscales');
         $this->assertSame(200, $respuesta->codigo, $respuesta->cuerpo);
@@ -224,9 +221,6 @@ final class RegistroTest extends CasoDeIntegracion
             'cuit'             => null,
             'razon_social'     => null,
             'domicilio_fiscal' => null,
-            'cbu'              => $datos['cbu'],
-            'alias'            => null,
-            'titular_cuenta'   => $datos['titular_cuenta'],
             'billetera'        => $datos['billetera'],
         ], $respuesta->json()['datos_fiscales']);
 
@@ -307,10 +301,7 @@ final class RegistroTest extends CasoDeIntegracion
             'backoffice no se registra'     => [['rol' => 'backoffice'], 'El rol no existe'],
             'propietario sin decir si cobra IVA' => [['rol' => 'propietario', 'cobra_iva' => ''], 'Indicá si cobrás IVA'],
             'CUIT con verificador incorrecto' => [['rol' => 'propietario', 'cobra_iva' => '1', 'cuit' => '20-30123456-9', 'razon_social' => 'X SRL', 'domicilio_fiscal' => 'Calle 123'], 'El CUIT no es válido'],
-            'propietario sin CBU'           => [['rol' => 'propietario', 'cbu' => ''], 'El CBU tiene que tener 22 números'],
             'administrador sin decir si cobra IVA' => [['rol' => 'administrador', 'cobra_iva' => ''], 'Indicá si cobrás IVA'],
-            'administrador con CBU inválido' => [['rol' => 'administrador', 'cbu' => '2850590940090418135202'], 'El CBU no es válido: revisá que esté bien escrito'],
-            'administrador sin titular'     => [['rol' => 'administrador', 'titular_cuenta' => ''], 'El titular de la cuenta debe tener entre 2 y 150 caracteres'],
             'propietario sin billetera'     => [['rol' => 'propietario', 'billetera' => ''], 'La billetera tiene que ser una dirección de Ethereum: 0x y 40 caracteres (copiala de MetaMask)'],
             'administrador con billetera inválida' => [['rol' => 'administrador', 'billetera' => '0x123'], 'La billetera tiene que ser una dirección de Ethereum: 0x y 40 caracteres (copiala de MetaMask)'],
         ];

@@ -4,15 +4,15 @@ namespace Tests\Integracion;
 
 use Tests\Soporte\Datos;
 
-//"Hacerme propietario" (un huésped pasa a propietario) y sus datos fiscales y bancarios.
+//"Hacerme propietario" (un huésped pasa a propietario) y sus datos fiscales y de cobro.
 final class PropietarioTest extends CasoDeIntegracion
 {
-    //Un huésped se hace propietario sin IVA, con su cuenta bancaria, y la sesión pasa a tener el rol nuevo
+    //Un huésped se hace propietario sin IVA, con su billetera, y la sesión pasa a tener el rol nuevo
     public function testUnHuespedSeHacePropietarioSinIva(): void
     {
         [$cliente] = $this->registrar();
 
-        $cuenta = Datos::cuentaBancaria();
+        $cuenta = Datos::datosDeCobro();
 
         $respuesta = $cliente->post('/hacerse-propietario', array_merge(['cobra_iva' => '0'], $cuenta));
 
@@ -21,8 +21,7 @@ final class PropietarioTest extends CasoDeIntegracion
         $this->assertSame('propietario', $cliente->get('/sesion')->json()['usuario']['rol']);
         $datosFiscales = $cliente->get('/datos-fiscales')->json()['datos_fiscales'];
         $this->assertFalse($datosFiscales['cobra_iva']);
-        $this->assertSame($cuenta['cbu'], $datosFiscales['cbu']);
-        $this->assertSame($cuenta['titular_cuenta'], $datosFiscales['titular_cuenta']);
+        $this->assertArrayNotHasKey('cbu', $datosFiscales, 'La cuenta bancaria ya no existe');
         $this->assertSame($cuenta['billetera'], $datosFiscales['billetera']);
     }
 
@@ -33,7 +32,7 @@ final class PropietarioTest extends CasoDeIntegracion
         $fiscales = Datos::fiscalesConIva();
         $cuitConGuiones = substr($fiscales['cuit'], 0, 2) . '-' . substr($fiscales['cuit'], 2, 8) . '-' . substr($fiscales['cuit'], 10);
 
-        $respuesta = $cliente->post('/hacerse-propietario', array_merge($fiscales, Datos::cuentaBancaria(), ['cuit' => $cuitConGuiones]));
+        $respuesta = $cliente->post('/hacerse-propietario', array_merge($fiscales, Datos::datosDeCobro(), ['cuit' => $cuitConGuiones]));
 
         $this->assertSame(200, $respuesta->codigo, $respuesta->cuerpo);
         $this->assertSame($fiscales['cuit'], $cliente->get('/datos-fiscales')->json()['datos_fiscales']['cuit']);
@@ -57,13 +56,13 @@ final class PropietarioTest extends CasoDeIntegracion
         $this->registrar('propietario', $fiscales);
         [$cliente] = $this->registrar();
 
-        $respuesta = $cliente->post('/hacerse-propietario', array_merge($fiscales, Datos::cuentaBancaria()));
+        $respuesta = $cliente->post('/hacerse-propietario', array_merge($fiscales, Datos::datosDeCobro()));
 
         $this->assertSame(422, $respuesta->codigo);
         $this->assertSame('El CUIT ya está registrado', $respuesta->json()['error']);
     }
 
-    //Cada dato fiscal o bancario inválido se rechaza con su mensaje, y el usuario sigue siendo huésped
+    //Cada dato fiscal o de cobro inválido se rechaza con su mensaje, y el usuario sigue siendo huésped
     public function testDatosFiscalesInvalidos(): void
     {
         [$cliente] = $this->registrar();
@@ -72,9 +71,7 @@ final class PropietarioTest extends CasoDeIntegracion
             'El CUIT no es válido'                                   => array_merge(Datos::fiscalesConIva(), ['cuit' => '20301234569']),
             'La razón social debe tener entre 2 y 150 caracteres'    => array_merge(Datos::fiscalesConIva(), ['razon_social' => 'X']),
             'El domicilio fiscal debe tener entre 5 y 200 caracteres' => array_merge(Datos::fiscalesConIva(), ['domicilio_fiscal' => 'Ca']),
-            'El CBU tiene que tener 22 números'                      => ['cobra_iva' => '0'],
-            'El titular de la cuenta debe tener entre 2 y 150 caracteres' => array_merge(['cobra_iva' => '0'], Datos::cuentaBancaria(), ['titular_cuenta' => '']),
-            'La billetera tiene que ser una dirección de Ethereum: 0x y 40 caracteres (copiala de MetaMask)' => array_merge(['cobra_iva' => '0'], Datos::cuentaBancaria(), ['billetera' => '']),
+            'La billetera tiene que ser una dirección de Ethereum: 0x y 40 caracteres (copiala de MetaMask)' => array_merge(['cobra_iva' => '0'], Datos::datosDeCobro(), ['billetera' => '']),
         ];
 
         foreach ($casos as $error => $datos) {

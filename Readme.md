@@ -186,9 +186,9 @@ POST /registrarse
 | `mail` | Obligatorio. Formato de mail válido. Se guarda en minúsculas y sin espacios en los extremos. |
 | `contrasenia` | Obligatorio. Entre 8 y 72 caracteres. Se guarda hasheada con `password_hash()`. |
 | `rol` | Obligatorio. Uno de: `huesped`, `propietario`, `administrador`, `operador`. `backoffice` no se puede registrar desde la web. |
-| `cobra_iva`, datos fiscales y cuenta bancaria | Solo si `rol` es `propietario` o `administrador`. Se guardan en la tabla `propietarios` o `administradores`. |
+| `cobra_iva`, datos fiscales y billetera | Solo si `rol` es `propietario` o `administrador`. Se guardan en la tabla `propietarios` o `administradores`. |
 
-> Este es un resumen. El contrato completo (DNI, confirmación de mail y contraseña, datos fiscales y cuenta bancaria) está en [`docs/api/cuentas-y-roles.md`](docs/api/cuentas-y-roles.md).
+> Este es un resumen. El contrato completo (DNI, confirmación de mail y contraseña, datos fiscales y billetera) está en [`docs/api/cuentas-y-roles.md`](docs/api/cuentas-y-roles.md).
 
 **Responde:**
 

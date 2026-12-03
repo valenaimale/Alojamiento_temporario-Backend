@@ -13,7 +13,7 @@ use App\Validacion\RegistroPendiente;
 //El registro con mail y contraseña. Desde el 19/11 se verifica el mail ANTES de crear la cuenta:
 //POST /registrarse deja un registro pendiente y la cuenta se crea al abrir el enlace del mail (VerificacionMailController).
 //Si el rol es propietario o administrador, al crearse la cuenta también se crea su fila en propietarios o en
-//administradores, con los datos fiscales y bancarios que se validaron acá.
+//administradores, con los datos fiscales y la billetera que se validaron acá.
 class RegistroController{
     //POST /registrarse: valida los datos, guarda el registro pendiente y manda el mail con el enlace que crea la cuenta
     public function registrar(){
@@ -29,8 +29,8 @@ class RegistroController{
         //'contrasenia_confirmacion' => '12345678',
         //'rol'                      => 'huesped',
         //]
-        //Si el rol es propietario o administrador llegan ademas cobra_iva, cuit, razon_social, domicilio_fiscal,
-        //cbu, alias, titular_cuenta y billetera.
+        //Si el rol es propietario o administrador llegan ademas cobra_iva, cuit, razon_social, domicilio_fiscal
+        //y billetera.
         $nombre= trim($datos_registro['nombre'] ?? '');//trim elimina espacios en blanco al comienzo y al final del nombre
         $dni = trim($datos_registro['dni'] ?? '');
         $mail = strtolower(trim($datos_registro['mail'] ?? ''));//strtolower pasa el texto a todo minuscula
@@ -65,7 +65,7 @@ class RegistroController{
         if($contrasenia !== $contraseniaConfirmacion){
             return Respuesta::error('Las contraseñas no coinciden');
         }
-        //los datos fiscales y bancarios solo se piden si se registra como propietario o administrador
+        //los datos fiscales y la billetera solo se piden si se registra como propietario o administrador
         $fiscales = null;
         if($rol === 'propietario' || $rol === 'administrador'){
             $fiscales = DatosFiscales::validar($datos_registro);
