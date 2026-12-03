@@ -194,6 +194,12 @@ final class LiquidacionesTest extends CasoDeIntegracion
         $this->assertSame('363533.05', $comprobante['importe_propietario']);
         //el comprobante nombra al administrador, porque su comisión sale de esta liquidación
         $this->assertSame($escena['administrador']['nombre'], $comprobante['administrador']['nombre']);
+        //y con el DNI que tiene cargado: sin CUIT, el comprobante lo identifica por el DNI (no "sin CUIT ni DNI")
+        $dniDelAdministrador = $this->pdo()->query(
+            'SELECT dni FROM usuarios WHERE mail = ' . $this->pdo()->quote($escena['administrador']['mail'])
+        )->fetchColumn();
+        $this->assertNotEmpty($dniDelAdministrador, 'el administrador de la escena tiene que tener DNI');
+        $this->assertSame($dniDelAdministrador, $comprobante['administrador']['dni'] ?? null);
         //una estadía que terminó normal no pasó por ninguna política de cancelación: no hay nada que explicar
         $this->assertNull($comprobante['politica']);
         $this->assertNull($comprobante['cancelacion']);

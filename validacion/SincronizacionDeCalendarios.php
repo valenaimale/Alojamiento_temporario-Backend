@@ -14,6 +14,7 @@ use App\Repository\UnidadRepository;
 //    tocan nunca, ni para moverlos ni para borrarlos.
 //  - Una noche que ya tiene una reserva nuestra o cualquier otro bloqueo NO se bloquea: se cuenta como conflicto
 //    y se le avisa al propietario. Pisar una reserva propia sería cancelársela al huésped sin que nadie lo decida.
+//    Si la ocupa otro evento del MISMO calendario (dos feriados el mismo día), no es un conflicto: ya está bloqueada.
 //  - Las noches pasadas no se bloquean ni se liberan, igual que en los bloqueos a mano.
 //  - Si el calendario no responde o contesta cualquier cosa, se anota el error y NO se borra nada: los bloqueos
 //    que ya estaban siguen, que es lo seguro. Una caída de Booking no tiene por qué liberar noches vendidas.
@@ -24,6 +25,7 @@ class SincronizacionDeCalendarios
     public const SEGUNDOS_DE_ESPERA = 15;
     public const MAXIMO_BYTES = 2_000_000;//un calendario de reservas pesa unos pocos KB
     public const MOTIVO = 'reserva_externa';
+    private const YA_LO_BLOQUEO_ESTE = 'mismo_calendario';
 
     //Sincroniza los calendarios de una unidad, o todos si $unidadId es null (el cron).
     //Devuelve una fila por calendario: ['id', 'nombre', 'unidad_id', 'bloqueadas', 'liberadas', 'conflictos', 'error'].
@@ -166,7 +168,10 @@ class SincronizacionDeCalendarios
             $bloqueadas = 0;
             $conflictos = [];
             foreach ($cambios['altas'] as $evento) {
-                $choque = self::ocupado($unidadId, $evento['desde'], $evento['hasta']);
+                $choque = self::ocupado($unidadId, $calendarioId, $evento['desde'], $evento['hasta']);
+                if ($choque === self::YA_LO_BLOQUEO_ESTE) {
+                    continue;//otro evento del mismo calendario ya ocupa esas noches (dos feriados el mismo día)
+                }
                 if ($choque !== null) {
                     $conflictos[] = ['desde' => $evento['desde'], 'hasta' => $evento['hasta'], 'motivo' => $choque];
                     continue;
@@ -196,15 +201,19 @@ class SincronizacionDeCalendarios
         }
     }
 
-    //Por qué no se pueden bloquear esas noches ('reserva' o 'bloqueo'), o null si están libres
-    private static function ocupado(int $unidadId, string $desde, string $hasta): ?string
+    //Por qué no se pueden bloquear esas noches ('reserva' o 'bloqueo'), YA_LO_BLOQUEO_ESTE si las ocupa otro evento
+    //de este mismo calendario (no es un conflicto: la noche ya está bloqueada por él), o null si están libres
+    private static function ocupado(int $unidadId, int $calendarioId, string $desde, string $hasta): ?string
     {
         $pdo = Conexion::obtener();
 
+        //un bloqueo a mano o de otro calendario sí es un conflicto
         $consulta = $pdo->prepare(
-            'SELECT 1 FROM bloqueos_calendario WHERE unidad_id = ? AND fecha_desde <= ? AND fecha_hasta >= ? LIMIT 1'
+            'SELECT 1 FROM bloqueos_calendario
+             WHERE unidad_id = ? AND fecha_desde <= ? AND fecha_hasta >= ? AND NOT (calendario_id <=> ?)
+             LIMIT 1'
         );
-        $consulta->execute([$unidadId, $hasta, $desde]);
+        $consulta->execute([$unidadId, $hasta, $desde, $calendarioId]);
         if ($consulta->fetchColumn() !== false) {
             return 'bloqueo';
         }
@@ -216,7 +225,15 @@ class SincronizacionDeCalendarios
              LIMIT 1'
         );
         $consulta->execute([$unidadId, $hasta, $desde]);
-        return $consulta->fetchColumn() !== false ? 'reserva' : null;
+        if ($consulta->fetchColumn() !== false) {
+            return 'reserva';
+        }
+
+        $consulta = $pdo->prepare(
+            'SELECT 1 FROM bloqueos_calendario WHERE calendario_id = ? AND fecha_desde <= ? AND fecha_hasta >= ? LIMIT 1'
+        );
+        $consulta->execute([$calendarioId, $hasta, $desde]);
+        return $consulta->fetchColumn() !== false ? self::YA_LO_BLOQUEO_ESTE : null;
     }
 
     //Deja anotado el error en el calendario, sin tocar la última sincronización que sí anduvo
