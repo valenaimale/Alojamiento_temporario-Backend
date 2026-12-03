@@ -7,9 +7,7 @@ use App\Exceptions\ErrorDeNegocio;
 use App\Repository\ReservaRepository;
 use App\Repository\UnidadRepository;
 use App\Validacion\CambioDeFechas;
-use App\Validacion\CancelacionConDevolucion;
 use App\Validacion\Estadia;
-use App\Validacion\ExcepcionDeCancelacion;
 use App\Validacion\Extension;
 use App\Validacion\Liquidacion;
 use App\Validacion\NuevaReserva;
@@ -27,6 +25,17 @@ use App\Validacion\VerificadorBlockchain;
 class ReservaService
 {
     private const CAMBIO_A_MITAD = 'La reserva cambió mientras la cancelabas: actualizá la página';
+
+    //$cancelaciones: el que cancela y devuelve (CancelacionService); por defecto, uno con el firmador configurado
+    public function __construct(private ?CancelacionService $cancelaciones = null)
+    {
+    }
+
+    //El service de las cancelaciones, creado la primera vez que se lo necesita
+    private function cancelaciones(): CancelacionService
+    {
+        return $this->cancelaciones ??= new CancelacionService();
+    }
 
     //Reserva una unidad para el huésped: la deja pendiente, guardando sus noches mientras paga la seña.
     //$fechas: ['ingreso', 'egreso'] ya validadas (Estadia::validarFechas). Devuelve el cuerpo de la respuesta (201).
@@ -150,7 +159,7 @@ class ReservaService
         return [
             'reserva_id' => (int) $reserva['id'],
             'estado'     => VencimientoReserva::estadoVisible($reserva['estado'], $reserva['bloqueo_expira_en']),
-        ] + self::datosDevolucion(CancelacionConDevolucion::devolucion($reserva));
+        ] + self::datosDevolucion($this->cancelaciones()->devolucion($reserva));
     }
 
     //El huésped cancela su reserva y las noches quedan libres:
@@ -165,17 +174,15 @@ class ReservaService
         $reserva = $this->cancelable($huespedId, $reservaId);
 
         if (VencimientoReserva::estadoVisible($reserva['estado'], $reserva['bloqueo_expira_en']) === 'pendiente') {
-            //UPDATE condicional: si llegan dos pedidos juntos, o se paga la seña al mismo tiempo, solo cambia si sigue pendiente
-            if (CancelacionConDevolucion::marcarCancelada((int) $reserva['id'], 'huesped', null, VencimientoReserva::pendienteVigente()) === 0) {
-                throw new ErrorDeNegocio(self::CAMBIO_A_MITAD, 409);
-            }
+            //si llegan dos pedidos juntos, o se paga la seña al mismo tiempo, solo cambia si sigue pendiente (si no, 409)
+            $this->cancelaciones()->cancelarPendiente((int) $reserva['id'], 'huesped');
             return ['ok' => 'Cancelaste la reserva: esas noches quedaron libres'];
         }
 
-        //La cancelación con devolución es la misma que la automática del saldo vencido (CancelacionConDevolucion).
+        //La cancelación con devolución es la misma que la automática del saldo vencido (CancelacionService).
         //Al trabar la reserva se vuelve a mirar que siga siendo del huésped y cancelable.
-        $resultado = CancelacionConDevolucion::cancelar((int) $reserva['id'], fn (array $trabada) =>
-            (int) $trabada['huesped_id'] === $huespedId && CancelacionConDevolucion::problema($trabada) === null);
+        $resultado = $this->cancelaciones()->cancelarConDevolucion((int) $reserva['id'], fn (array $trabada) =>
+            (int) $trabada['huesped_id'] === $huespedId && CancelacionService::problema($trabada) === null);
         if ($resultado === null) {
             throw new ErrorDeNegocio(self::CAMBIO_A_MITAD, 409);
         }
@@ -237,7 +244,7 @@ class ReservaService
                     'motivo'        => $noShow ? 'no_show' : 'cancelacion',
                     'cancelada_por' => $fila['cancelada_por'],//null en un no-show
                     'cancelada_en'  => str_replace(' ', 'T', $noShow ? $fila['no_show_en'] : $fila['cancelada_en']) . 'Z',
-                    'excepcion'     => ExcepcionDeCancelacion::estado($fila),
+                    'excepcion'     => (new ExcepcionService())->estado($fila),
                 ];
             }
         }
@@ -252,9 +259,9 @@ class ReservaService
     {
         $reserva = ($reservaId === null ? null : ReservaRepository::paraCancelar($reservaId, $huespedId))
             ?? throw new ErrorDeNegocio('No encontramos esa reserva', 404);
-        $problema = CancelacionConDevolucion::problema($reserva);
+        $problema = CancelacionService::problema($reserva);
         if ($problema !== null) {
-            throw new ErrorDeNegocio(...$problema);//[mensaje, código HTTP]
+            throw $problema;
         }
         return $reserva;
     }

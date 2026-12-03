@@ -4,7 +4,7 @@
 //El saldo se paga hasta el final del día de la fecha_cobro, sin días de gracia (CobroDelSaldo::limiteDePago: el MISMO
 //plazo que anuncian el mail de la seña y los recordatorios). Pasado ese día sin pagar, la reserva se cancela como una
 //cancelación del huésped con el tramo de menos de 15 días: se retiene ese % de la seña y se le devuelve el resto
-//(CancelacionConDevolucion). Corre con las tareas diarias (6 de Argentina): la mañana siguiente al último día.
+//(CancelacionService). Corre con las tareas diarias (6 de Argentina): la mañana siguiente al último día.
 //Se corre por consola, desde la raíz del backend, a mano o con un cron de Railway (una vez por día alcanza; más seguido
 //no hace daño):
 //
@@ -16,7 +16,7 @@
 
 use App\Database\Conexion;
 use App\Log\Log;
-use App\Validacion\CancelacionConDevolucion;
+use App\Services\CancelacionService;
 use App\Validacion\ReservaGrupal;
 use App\Validacion\ValidadorFechas;
 
@@ -68,6 +68,7 @@ $sigueVencida = function (array $reserva) use ($pdo, $hoy, $limites): bool {
     return $estadia->fetchColumn() === false;
 };
 
+$cancelaciones = new CancelacionService();
 $canceladas = 0;
 $fallidas = 0;
 foreach ($candidatas as $fila) {
@@ -76,7 +77,7 @@ foreach ($candidatas as $fila) {
         continue;//todavía está a tiempo
     }
     try {
-        $resultado = CancelacionConDevolucion::cancelar((int) $fila['id'], $sigueVencida, $limite);
+        $resultado = $cancelaciones->cancelarConDevolucion((int) $fila['id'], $sigueVencida, $limite);
         if ($resultado === null) {
             echo "Reserva {$fila['id']}: cambió mientras la cancelaba (¿pagó el saldo?), no la toco.\n";
             continue;

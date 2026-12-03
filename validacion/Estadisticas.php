@@ -3,6 +3,7 @@
 namespace App\Validacion;
 
 use App\Database\Conexion;
+use App\Models\Devolucion;
 
 //Las estadísticas de una unidad en una temporada (RF-12, PN-12). No hay tabla que las guarde: se calculan sobre
 //las reservas (decisión 10 de modelo-de-datos.md), porque guardarlas duplicaría datos que quedan desactualizados.

@@ -1,6 +1,8 @@
 <?php
 
-namespace App\Validacion;
+namespace App\Models;
+
+use App\Validacion\ValidadorFechas;
 
 //Cuánto se le devuelve al huésped que cancela una reserva, según la política que aceptó al reservar (L2-3, L2-18).
 //Plan de la entrega del 80 %, Rol 2.
@@ -10,7 +12,8 @@ namespace App\Validacion;
 //Si cancela el PROPIETARIO, se le devuelve todo lo que pagó (Devolucion::total, decisión #63).
 //Las cuentas se hacen sobre lo que entró de verdad al contrato (los pagos confirmados, en wei): así nunca se pide
 //devolver más ETH del que hay para esa reserva, aunque cambie el tipo de cambio.
-//No toca la base: recibe la reserva y sus pagos, así se prueba con tests unitarios.
+//Es un model: no toca la base ni el reloj (recibe la reserva, sus pagos y el día de hoy), así se prueba con tests
+//unitarios. Lo usa CancelacionService, que trae los pagos y manda la devolución.
 class Devolucion
 {
     public const MAS_DE_30 = 'mas_de_30';

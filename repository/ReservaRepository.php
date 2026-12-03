@@ -135,4 +135,85 @@ class ReservaRepository
     {
         Conexion::obtener()->prepare('UPDATE reservas SET monto_faltante = 0 WHERE id = ?')->execute([$id]);
     }
+
+    // ---------- cancelaciones y excepciones (CancelacionService, ExcepcionService) ----------
+
+    //La reserva con todo lo que hace falta para cancelarla con devolución: la política que aceptó, el saldo, la unidad,
+    //el propietario y el huésped. $trabar: FOR UPDATE, dentro de una transacción. null si no existe.
+    public static function paraCancelarConDevolucion(int $id, bool $trabar = false): ?array
+    {
+        $consulta = Conexion::obtener()->prepare(
+            'SELECT r.id, r.estado, r.bloqueo_expira_en, r.fecha_ingreso, r.fecha_egreso, r.fecha_cobro, r.monto_faltante, r.extiende_reserva_id, r.cambio_de_reserva_id,
+                    r.retencion_mas_de_30, r.retencion_de_15_a_30, r.retencion_menos_de_15, r.huesped_id,
+                    u.nombre AS unidad_nombre, p.id AS propietario_id, p.nombre AS propietario_nombre, p.mail AS propietario_mail,
+                    h.nombre AS huesped_nombre, h.mail AS huesped_mail
+             FROM reservas r
+             JOIN unidades u ON u.id = r.unidad_id
+             JOIN usuarios p ON p.id = u.propietario_id
+             JOIN usuarios h ON h.id = r.huesped_id
+             WHERE r.id = ?' . ($trabar ? ' FOR UPDATE' : '')
+        );
+        $consulta->execute([$id]);
+        $reserva = $consulta->fetch();
+        return $reserva === false ? null : $reserva;
+    }
+
+    //La reserva de una unidad del propietario, con lo que hace falta para que él la cancele y avisarle al huésped,
+    //o null si no existe o es de una unidad de otro
+    public static function delPropietarioParaCancelar(int $id, int $propietarioId): ?array
+    {
+        $consulta = Conexion::obtener()->prepare(
+            'SELECT r.id, r.estado, r.bloqueo_expira_en, r.fecha_ingreso, r.fecha_egreso, r.huesped_id, r.extiende_reserva_id,
+                    u.nombre AS unidad_nombre, h.nombre AS huesped_nombre, h.mail AS huesped_mail
+             FROM reservas r
+             JOIN unidades u ON u.id = r.unidad_id
+             JOIN usuarios h ON h.id = r.huesped_id
+             WHERE r.id = ? AND u.propietario_id = ?'
+        );
+        $consulta->execute([$id, $propietarioId]);
+        $reserva = $consulta->fetch();
+        return $reserva === false ? null : $reserva;
+    }
+
+    //La reserva de una unidad del propietario con lo que hace falta para la excepción (cuándo y quién la canceló, la
+    //excepción si ya la dio y si ya se liquidó), o null si no existe o es de otro. $trabar: FOR UPDATE.
+    public static function paraExcepcion(int $id, int $propietarioId, bool $trabar = false): ?array
+    {
+        $consulta = Conexion::obtener()->prepare(
+            'SELECT r.id, r.estado, r.fecha_ingreso, r.fecha_egreso, r.cancelada_en, r.cancelada_por, r.excepcion, r.excepcion_en,
+                    r.no_show_en, r.huesped_id, u.nombre AS unidad_nombre, h.nombre AS huesped_nombre, h.mail AS huesped_mail,
+                    EXISTS (SELECT 1 FROM liquidaciones q WHERE q.reserva_id = r.id) AS liquidada
+             FROM reservas r
+             JOIN unidades u ON u.id = r.unidad_id
+             JOIN usuarios h ON h.id = r.huesped_id
+             WHERE r.id = ? AND u.propietario_id = ?' . ($trabar ? ' FOR UPDATE' : '')
+        );
+        $consulta->execute([$id, $propietarioId]);
+        $reserva = $consulta->fetch();
+        return $reserva === false ? null : $reserva;
+    }
+
+    //Deja la reserva cancelada con quién la canceló, cuándo (desde ahí corren las 48 hs de la excepción, #64) y,
+    //si fue el propietario, por qué. $condicion: SQL extra para un UPDATE condicional (por ejemplo, que siga pendiente:
+    //VencimientoReserva::pendienteVigente()). Devuelve cuántas filas cambió (0 si ya no cumplía la condición).
+    public static function marcarCancelada(int $id, string $quien, ?string $motivo, string $ahora, string $condicion = '1 = 1'): int
+    {
+        $consulta = Conexion::obtener()->prepare(
+            "UPDATE reservas SET estado = 'cancelada', cancelada_en = ?, cancelada_por = ?, motivo_cancelacion = ?
+             WHERE id = ? AND $condicion"
+        );
+        $consulta->execute([$ahora, $quien, $motivo, $id]);
+        return $consulta->rowCount();
+    }
+
+    //Anota la decisión del propietario sobre la excepción: $monto en pesos si le devuelve algo al huésped, o null si
+    //decidió no devolver nada (queda solo el momento)
+    public static function anotarExcepcion(int $id, ?string $monto, string $ahora): void
+    {
+        if ($monto === null) {
+            Conexion::obtener()->prepare('UPDATE reservas SET excepcion_en = ? WHERE id = ?')->execute([$ahora, $id]);
+            return;
+        }
+        Conexion::obtener()->prepare('UPDATE reservas SET excepcion = ?, excepcion_en = ? WHERE id = ?')->execute([$monto, $ahora, $id]);
+    }
 }
