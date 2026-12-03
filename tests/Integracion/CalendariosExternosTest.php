@@ -2,6 +2,8 @@
 
 namespace Tests\Integracion;
 
+use Tests\Soporte\EntornoDePrueba;
+
 //Sincronizar la agenda con Booking y Airbnb (US3.5, RF-16): el propietario carga el enlace iCal de cada
 //plataforma y las tareas frecuentes bloquean acá las noches que allá están ocupadas.
 //
@@ -118,7 +120,88 @@ final class CalendariosExternosTest extends CasoDeIntegracion
         $this->assertSame(401, $this->cliente()->get('/unidades/calendarios', ['id' => $unidadId])->codigo);
     }
 
+    //Un calendario que trae dos eventos la misma noche (como el de feriados: "Carnaval" e "Inicio del Ramadán")
+    //bloquea esa noche una vez y no lo cuenta como conflicto: el bloqueo que la ocupa es del mismo calendario
+    public function testDosEventosDelMismoCalendarioLaMismaNocheNoSonConflicto(): void
+    {
+        [$cliente, $unidadId] = $this->unidadDePropietario();
+        $calendarioId = $this->agregar($cliente, $unidadId, 'Feriados', self::ICAL_AIRBNB);
+        $noche = (new \DateTimeImmutable('+40 days'))->format('Ymd');
+
+        $resultado = $this->sincronizar($calendarioId, [
+            ['carnaval', $noche, 'Carnaval'],
+            ['ramadan', $noche, 'Inicio del Ramadán'],
+        ]);
+
+        $this->assertNull($resultado['error']);
+        $this->assertSame([], $resultado['conflictos']);
+        $this->assertSame(1, $resultado['bloqueadas']);
+        $this->assertSame(1, $this->bloqueosDelCalendario($calendarioId));
+
+        //la próxima vuelta tampoco lo reporta ni lo duplica
+        $otraVez = $this->sincronizar($calendarioId, [
+            ['carnaval', $noche, 'Carnaval'],
+            ['ramadan', $noche, 'Inicio del Ramadán'],
+        ]);
+        $this->assertSame([[], 0, 0], [$otraVez['conflictos'], $otraVez['bloqueadas'], $otraVez['liberadas']]);
+        $this->assertSame(1, $this->bloqueosDelCalendario($calendarioId));
+    }
+
+    //Si la noche la ocupa un bloqueo cargado a mano (o de otro calendario), sí es un conflicto y no se pisa
+    public function testUnBloqueoAManoSigueSiendoConflicto(): void
+    {
+        [$cliente, $unidadId] = $this->unidadDePropietario();
+        $calendarioId = $this->agregar($cliente, $unidadId, 'Booking', self::ICAL_BOOKING);
+        $noche = new \DateTimeImmutable('+40 days');
+        $this->bloqueoEnBase($unidadId, $noche->format('Y-m-d'), $noche->format('Y-m-d'), null);
+
+        $resultado = $this->sincronizar($calendarioId, [['reserva-1', $noche->format('Ymd'), 'Reservado']]);
+
+        $this->assertSame(0, $resultado['bloqueadas']);
+        $this->assertSame(['bloqueo'], array_column($resultado['conflictos'], 'motivo'));
+        $this->assertSame(0, $this->bloqueosDelCalendario($calendarioId));
+    }
+
     // ---------- ayudas ----------
+
+    //Sincroniza el calendario con un iCal armado acá (sin red): cada evento es [uid, noche Ymd, resumen] de una noche.
+    //Corre en un proceso aparte con las variables de la base de prueba: en el proceso del test, Conexion apunta a la
+    //base de desarrollo de quien los corre.
+    private function sincronizar(int $calendarioId, array $eventos): array
+    {
+        $ical = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n";
+        foreach ($eventos as [$uid, $noche, $resumen]) {
+            $salida = (new \DateTimeImmutable($noche))->modify('+1 day')->format('Ymd');
+            $ical .= "BEGIN:VEVENT\r\nUID:$uid\r\nDTSTART;VALUE=DATE:$noche\r\nDTEND;VALUE=DATE:$salida\r\nSUMMARY:$resumen\r\nEND:VEVENT\r\n";
+        }
+        $ical .= "END:VCALENDAR\r\n";
+
+        $codigo = 'require "vendor/autoload.php";'
+            . '$c = App\Database\Conexion::obtener()->query("SELECT * FROM calendarios_externos WHERE id = ' . $calendarioId . '")->fetch();'
+            . '$ical = stream_get_contents(STDIN);'
+            . 'echo json_encode(App\Validacion\SincronizacionDeCalendarios::uno($c, fn () => $ical));';
+
+        $db = EntornoDePrueba::datosBase();
+        $entorno = array_merge(getenv(), [
+            'DB_HOST' => $db['host'], 'DB_PORT' => $db['port'], 'DB_USER' => $db['user'], 'DB_PASS' => $db['pass'], 'DB_NAME' => $db['name'],
+        ]);
+        $errores = tempnam(sys_get_temp_dir(), 'ical');//los logs a un archivo, para no trabar las tuberías
+        $proceso = proc_open([PHP_BINARY, '-r', $codigo], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errores, 'w']], $tuberias, RAIZ, $entorno);
+        fwrite($tuberias[0], $ical);
+        fclose($tuberias[0]);
+        $salida = stream_get_contents($tuberias[1]);
+        proc_close($proceso);
+        @unlink($errores);
+
+        $resultado = json_decode($salida, true);
+        $this->assertIsArray($resultado, "La sincronización no devolvió un resultado: $salida");
+        return $resultado;
+    }
+
+    private function bloqueosDelCalendario(int $calendarioId): int
+    {
+        return (int) $this->pdo()->query("SELECT COUNT(*) FROM bloqueos_calendario WHERE calendario_id = $calendarioId")->fetchColumn();
+    }
 
     //Un propietario con una unidad suya, listo para cargarle calendarios
     private function unidadDePropietario(): array

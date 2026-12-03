@@ -340,7 +340,10 @@ class LiquidacionesController
                 'cobra_iva'        => (bool) $fila['cobra_iva'],   //la condición fiscal del momento de liquidar
                 'billetera'        => $fila['propietario_billetera'],   //null si todavía no la cargó (#44)
             ],
-            'administrador'                  => $this->administradorDe($fila),
+            //con su DNI: si no tiene CUIT, el comprobante lo identifica por el DNI (lo pidió el contador)
+            'administrador'                  => $this->administradorDe($fila) === null
+                ? null
+                : $this->administradorDe($fila) + ['dni' => $fila['administrador_dni']],
             'importe_cobrado'                => $fila['importe_cobrado'],
             'porcentaje_iva'                 => $fila['porcentaje_iva'],
             'importe_iva'                    => $fila['importe_iva'],
