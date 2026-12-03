@@ -168,14 +168,11 @@ GET /backoffice/usuario?id=9
     "cuit": "20301234563",
     "razon_social": "Pérez SRL",
     "domicilio_fiscal": "Av. Siempre Viva 742",
-    "cbu": "2850590940090418135201",
-    "alias": "perez.cabanias",
-    "titular_cuenta": "Ana Pérez",
     "billetera": "0x734779432891a4e2c9152fdf6ecffc34825b36b4"
 }
 ```
 
-`cuit`, `razon_social` y `domicilio_fiscal` son `null` si no cobra IVA. `alias` es `null` si no cargó uno.
+`cuit`, `razon_social` y `domicilio_fiscal` son `null` si no cobra IVA.
 
 ### `POST /backoffice/usuario/estado`
 

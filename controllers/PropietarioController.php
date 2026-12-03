@@ -9,7 +9,7 @@ use App\Autorizacion\Autorizacion;
 use App\Autorizacion\SesionUsuario;
 use App\Validacion\DatosFiscales;
 
-//"Hacerme propietario", los datos fiscales y bancarios del usuario logueado y su billetera de cobro.
+//"Hacerme propietario", los datos fiscales del usuario logueado y su billetera de cobro.
 //La validacion y el INSERT de esos datos estan en App\Validacion\DatosFiscales, porque tambien
 //los usa RegistroController (registro de propietarios y de administradores).
 class PropietarioController{
@@ -52,7 +52,7 @@ class PropietarioController{
         Respuesta::json(['ok' => 'Ya sos propietario', 'usuario' => $_SESSION['usuario']]);
     }
 
-    //GET /datos-fiscales: los datos fiscales y bancarios del propietario o administrador logueado, para el perfil
+    //GET /datos-fiscales: los datos fiscales y la billetera del propietario o administrador logueado, para el perfil
     public function datosFiscales(){
         Autorizacion::requiereSesion();
         $usuario = $_SESSION['usuario'];//el id sale siempre de la sesion

@@ -53,25 +53,9 @@ final class Datos
             'rol'                      => $rol,
         ];
         if ($rol === 'propietario' || $rol === 'administrador') {
-            $datos = array_merge($datos, ['cobra_iva' => '0'], self::cuentaBancaria());
+            $datos = array_merge($datos, ['cobra_iva' => '0'], self::datosDeCobro());
         }
         return array_merge($datos, $cambios);
-    }
-
-    //Un CBU válido (los dos dígitos verificadores calculados como en ValidadorDocumentos::esCbuValido)
-    public static function cbu(): string
-    {
-        $verificador = function (string $digitos, array $pesos): int {
-            $suma = 0;
-            foreach ($pesos as $i => $peso) {
-                $suma += (int) $digitos[$i] * $peso;
-            }
-            return (10 - $suma % 10) % 10;
-        };
-        $bloque1 = '285' . random_int(1000, 9999);
-        $bloque2 = (string) random_int(1_000_000_000_000, 9_999_999_999_999);
-        return $bloque1 . $verificador($bloque1, [7, 1, 3, 9, 7, 1, 3])
-            . $bloque2 . $verificador($bloque2, [3, 9, 7, 1, 3, 9, 7, 1, 3, 9, 7, 1, 3]);
     }
 
     //Una billetera de cobro válida: 0x y 40 hexadecimales al azar, en minúsculas (como la guarda el back)
@@ -80,15 +64,10 @@ final class Datos
         return '0x' . bin2hex(random_bytes(20));
     }
 
-    //La cuenta bancaria y la billetera que piden el registro de propietarios y administradores y "hacerme propietario"
-    public static function cuentaBancaria(): array
+    //La billetera de cobro que piden el registro de propietarios y administradores y "hacerme propietario"
+    public static function datosDeCobro(): array
     {
-        return [
-            'cbu'            => self::cbu(),
-            'alias'          => 'cuenta.' . bin2hex(random_bytes(4)),
-            'titular_cuenta' => 'Persona de Prueba',
-            'billetera'      => self::billetera(),
-        ];
+        return ['billetera' => self::billetera()];
     }
 
     //Datos fiscales de un propietario que cobra IVA

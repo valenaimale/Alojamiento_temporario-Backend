@@ -80,7 +80,7 @@ Aviso al propietario (20/11, plan del 28/11): al confirmarse la seña, `mail/Res
 | # | Decisión | Por qué |
 |---|---|---|
 | 42 | **Decidido (06/11):** propietarios y administradores tienen una **billetera de cobro** (columna `billetera`, migración `20261106120000`), **obligatoria** en el registro y en "hacerme propietario". Es la dirección pública (`0x` + 40 hexadecimales), se guarda en minúsculas y se carga o cambia desde el perfil (`POST /datos-fiscales/billetera`). | `liquidar` del contrato necesita a qué billetera mandarle su parte al propietario y su comisión al administrador. |
-| 43 | El CBU, el alias y el titular **se mantienen**. | Sirven para cobrar en pesos; la billetera, para cobrar en ETH. |
+| 43 | El CBU, el alias y el titular **se sacan** (03/12/2026; antes se mantenían). | Nunca se usaron: todo se cobra en ETH en la billetera. Pedirlos solo complicaba el registro. |
 | 44 | Los que se registraron antes tienen la billetera en `NULL` hasta que la carguen. **Mientras no la carguen, sus liquidaciones quedan pendientes**: el ETH sigue retenido en el contrato, y `liquidar` se puede hacer después. | No se les puede inventar una billetera. Mandar su parte a la plataforma mezclaría su dinero con el de la plataforma, que es lo que el escrow evita. |
 | 45 | **El huésped no tiene columna de billetera.** Su billetera es la que pagó la seña (`pagos.billetera` y, en el contrato, `reservas(id).huesped`). | El contrato solo deja devolverle a esa billetera (#33), también cuando cancela el propietario. |
 

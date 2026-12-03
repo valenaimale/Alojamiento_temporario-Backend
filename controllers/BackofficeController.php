@@ -134,7 +134,7 @@ class BackofficeController{
         ]);
     }
 
-    //Busca un usuario con sus datos fiscales y bancarios (si es propietario o administrador). Devuelve null si no existe.
+    //Busca un usuario con sus datos fiscales y la billetera (si es propietario o administrador). Devuelve null si no existe.
     private function buscarUsuario(int $id): ?array
     {
         $consulta = Conexion::obtener()->prepare(

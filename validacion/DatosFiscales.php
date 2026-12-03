@@ -4,11 +4,11 @@ namespace App\Validacion;
 
 use App\Database\Conexion;
 
-//Datos fiscales y bancarios de propietarios y administradores (DER v2, punto 19).
+//Datos fiscales y billetera de cobro de propietarios y administradores (DER v2, punto 19).
 //Los dos roles tienen los mismos datos, así que se validan y se guardan en un solo lugar:
 //lo usan el registro (RegistroController) y "hacerme propietario" (PropietarioController).
 //  - cobra_iva: siempre. Si cobra IVA, también cuit, razon_social y domicilio_fiscal.
-//  - cbu y titular_cuenta: siempre (donde cobra lo que se le liquida en pesos). alias: opcional.
+//La cuenta bancaria (CBU, alias y titular) se sacó: todo se cobra en ETH en la billetera y nunca se usó.
 //  - billetera: siempre (donde cobra en ETH lo que le liquida el contrato PasarelaPago).
 class DatosFiscales
 {
@@ -18,8 +18,8 @@ class DatosFiscales
 
     //Valida los datos que llegan en el JSON y los deja listos para guardar.
     //Si algo está mal devuelve ['error' => 'mensaje'].
-    //Si está bien devuelve cobra_iva (0 o 1), cuit, razon_social, domicilio_fiscal, cbu, alias, titular_cuenta y billetera,
-    //con los datos fiscales en null cuando no cobra IVA y el alias en null cuando no lo cargó.
+    //Si está bien devuelve cobra_iva (0 o 1), cuit, razon_social, domicilio_fiscal y billetera,
+    //con los datos fiscales en null cuando no cobra IVA.
     public static function validar(array $datos): array
     {
         $cobraIva = $datos['cobra_iva'] ?? '';
@@ -45,31 +45,12 @@ class DatosFiscales
             $fiscales = ['cobra_iva' => 1, 'cuit' => $cuit, 'razon_social' => $razonSocial, 'domicilio_fiscal' => $domicilioFiscal];
         }
 
-        //la cuenta bancaria se pide siempre
-        $cbu = ValidadorDocumentos::normalizarCbu(trim($datos['cbu'] ?? ''));//"2850590 940090418135201" pasa a "2850590940090418135201"
-        $alias = ValidadorDocumentos::normalizarAlias($datos['alias'] ?? '');//"Casa.Playa.Sol" pasa a "casa.playa.sol"
-        $titular = trim($datos['titular_cuenta'] ?? '');
-
-        if (preg_match('/^\d{22}$/', $cbu) !== 1) {
-            return ['error' => 'El CBU tiene que tener 22 números'];
-        }
-        if (!ValidadorDocumentos::esCbuValido($cbu)) {
-            return ['error' => 'El CBU no es válido: revisá que esté bien escrito'];
-        }
-        if ($alias !== '' && !ValidadorDocumentos::esAliasValido($alias)) {
-            return ['error' => 'El alias debe tener entre 6 y 20 caracteres: letras sin tilde, números, puntos o guiones'];
-        }
-        if (mb_strlen($titular) < 2 || mb_strlen($titular) > 150) {
-            return ['error' => 'El titular de la cuenta debe tener entre 2 y 150 caracteres'];
-        }
-
         $billetera = self::validarBilletera($datos['billetera'] ?? '');
         if (isset($billetera['error'])) {
             return $billetera;
         }
 
-        return $fiscales + ['cbu' => $cbu, 'alias' => $alias === '' ? null : $alias, 'titular_cuenta' => $titular]
-            + $billetera;
+        return $fiscales + $billetera;
     }
 
     //Valida la billetera de cobro. Devuelve ['billetera' => '0x…'] en minúsculas, o ['error' => 'mensaje'].
@@ -114,8 +95,8 @@ class DatosFiscales
     {
         $tabla = self::TABLAS[$rol] ?? throw new \InvalidArgumentException("El rol $rol no tiene datos fiscales");
         $consulta = Conexion::obtener()->prepare(
-            "INSERT INTO {$tabla} (usuario_id, cobra_iva, cuit, razon_social, domicilio_fiscal, cbu, alias, titular_cuenta, billetera)
-             VALUES (:usuario_id, :cobra_iva, :cuit, :razon_social, :domicilio_fiscal, :cbu, :alias, :titular_cuenta, :billetera)"
+            "INSERT INTO {$tabla} (usuario_id, cobra_iva, cuit, razon_social, domicilio_fiscal, billetera)
+             VALUES (:usuario_id, :cobra_iva, :cuit, :razon_social, :domicilio_fiscal, :billetera)"
         );
         $consulta->execute([
             'usuario_id'       => $usuarioId,
@@ -123,14 +104,11 @@ class DatosFiscales
             'cuit'             => $datos['cuit'],
             'razon_social'     => $datos['razon_social'],
             'domicilio_fiscal' => $datos['domicilio_fiscal'],
-            'cbu'              => $datos['cbu'],
-            'alias'            => $datos['alias'],
-            'titular_cuenta'   => $datos['titular_cuenta'],
             'billetera'        => $datos['billetera'],
         ]);
     }
 
-    //Los datos fiscales y bancarios de un usuario, para mostrarlos (perfil y backoffice).
+    //Los datos fiscales y la billetera de un usuario, para mostrarlos (perfil y backoffice).
     //billetera es null si es un usuario de antes de la billetera y todavía no la cargó.
     //Devuelve null si el rol no tiene datos fiscales o si el usuario no tiene su fila.
     public static function buscar(string $rol, int $usuarioId): ?array
@@ -140,7 +118,7 @@ class DatosFiscales
             return null;
         }
         $consulta = Conexion::obtener()->prepare(
-            "SELECT cobra_iva, cuit, razon_social, domicilio_fiscal, cbu, alias, titular_cuenta, billetera FROM {$tabla} WHERE usuario_id = ?"
+            "SELECT cobra_iva, cuit, razon_social, domicilio_fiscal, billetera FROM {$tabla} WHERE usuario_id = ?"
         );
         $consulta->execute([$usuarioId]);
         $fila = $consulta->fetch();//devuelve false si no encontró ninguna fila
