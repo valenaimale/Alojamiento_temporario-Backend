@@ -20,8 +20,11 @@ use App\Request\Request;
 //    ya haya llegado: entonces se paga en el momento todo lo que falta, en una RESERVA DE PAGO vinculada
 //    (reservas.cambio_de_reserva_id, sin grupo_id), como una extensión (#70): nace pendiente, guarda las noches nuevas
 //    10 minutos y se paga entera como su seña. Al confirmarse el pago, el cambio se aplica (aplicarPagado);
-//  - si baja, se descuenta del saldo pendiente. Al reducir se retiene el % del tramo sobre la parte de la seña de las
-//    noches liberadas (L2-17);
+//  - si baja, se descuenta del saldo pendiente;
+//  - decisión #84: si la estadía queda con MENOS NOCHES (en las mismas fechas o en otras), se aplica la política de
+//    cancelación sobre la seña entera: se retiene el % del tramo de hoy, como en una cancelación, y se suma a lo que hay
+//    que pagar. Nunca más de lo que se ahorra con las noches que se sacan: así acortar nunca cuesta más que no acortar.
+//    Con las mismas noches o más, no hay retención: es solo un cambio de precio (L2-17);
 //  - decisión #81: si lo ya pagado supera lo que cuesta la reserva con las fechas nuevas, el cambio no se hace. Devolver
 //    la diferencia gastaría la única devolución que el contrato permite por reserva (devolver marca devuelta=true), y
 //    después la cancelación del propietario o una excepción ya no podrían devolver nada.
@@ -54,21 +57,27 @@ class CambioDeFechas
         return self::CORRER;
     }
 
-    //La plata de un cambio. $e: tipo, importe_anterior, importe_nuevo, sena (la seña pagada), pagado (todo lo pagado),
-    //porcentaje_retencion (el del tramo de hoy), saldo_pagado y cobro_nuevo_llego (bool).
+    //La plata de un cambio. $e: tipo, importe_anterior, importe_nuevo, noches_anteriores, noches_nuevas, sena (la seña
+    //pagada), pagado (todo lo pagado), porcentaje_retencion (el del tramo de hoy), saldo_pagado y cobro_nuevo_llego (bool).
     //Devuelve ['diferencia', 'retencion', 'a_pagar_ahora', 'devolucion', 'saldo_nuevo', 'se_paga_ahora'],
     //o ['error' => ERROR_BAJA_CON_SALDO_PAGO] si lo pagado supera lo que cuesta con las fechas nuevas (#81).
     public static function cuenta(array $e): array
     {
         $diferencia = bcsub($e['importe_nuevo'], $e['importe_anterior'], 2);
 
-        //Al reducir: % del tramo × seña × (noches liberadas / total anterior). Lo liberado se mide en plata, con el
-        //total de antes y el de después, porque el descuento por estadía larga puede cambiar con las noches.
+        //Decisión #84: con menos noches se retiene el % del tramo sobre la seña entera, como al cancelar, con un tope:
+        //lo que se ahorra (el total de antes menos el de ahora). Si con menos noches el total no baja, no hay nada que
+        //retener. Con el saldo pagado no se puede acortar: siempre haría falta devolver plata (#81).
         $retencion = '0.00';
-        $liberado = bcsub($e['importe_anterior'], $e['importe_nuevo'], 6);
-        if ($e['tipo'] === self::REDUCIR && bccomp($liberado, '0', 6) > 0 && bccomp($e['importe_anterior'], '0', 2) > 0) {
-            $exacta = bcdiv(bcmul(bcmul($e['porcentaje_retencion'], $e['sena'], 6), $liberado, 6), bcmul('100', $e['importe_anterior'], 6), 6);
-            $retencion = bcadd($exacta, '0.005', 2);//bcmath trunca: medio centavo antes de cortar redondea
+        if ((int) $e['noches_nuevas'] < (int) $e['noches_anteriores']) {
+            if ($e['saldo_pagado']) {
+                return ['error' => self::ERROR_BAJA_CON_SALDO_PAGO];
+            }
+            $politica = bcadd(bcdiv(bcmul($e['porcentaje_retencion'], $e['sena'], 6), '100', 6), '0.005', 2);//bcmath trunca: medio centavo antes de cortar redondea
+            $ahorro = bcsub($e['importe_anterior'], $e['importe_nuevo'], 2);
+            if (bccomp($ahorro, '0', 2) > 0) {
+                $retencion = bccomp($politica, $ahorro, 2) <= 0 ? $politica : $ahorro;
+            }
         }
 
         $totalACubrir = bcadd($e['importe_nuevo'], $retencion, 2);
@@ -505,10 +514,13 @@ class CambioDeFechas
         $fechaCobroActual = $reserva['fecha_cobro'] ?? Estadia::fechaCobro(ValidadorFechas::fecha($reserva['fecha_ingreso']))->format('Y-m-d');
         $fechaCobroNueva = Estadia::fechaCobro($ingreso)->format('Y-m-d');
         $tipo = self::tipo($reserva['fecha_ingreso'], $reserva['fecha_egreso'], $ingresoNuevo, $egresoNuevo);
+        $nochesAntes = ValidadorFechas::noches(ValidadorFechas::fecha($reserva['fecha_ingreso']), ValidadorFechas::fecha($reserva['fecha_egreso']));
         $cuenta = self::cuenta([
             'tipo'                 => $tipo,
             'importe_anterior'     => $reserva['importe_total'],
             'importe_nuevo'        => $estadia['precio_total'],
+            'noches_anteriores'    => $nochesAntes,
+            'noches_nuevas'        => $estadia['noches'],
             'sena'                 => $reserva['pagado_sena'],
             'pagado'               => $reserva['pagado'],
             'porcentaje_retencion' => Devolucion::tramo($reserva + ['fecha_cobro' => $fechaCobroActual], $hoy)['porcentaje'],
@@ -520,7 +532,6 @@ class CambioDeFechas
             return self::error($cuenta['error'], 409);
         }
 
-        $nochesAntes = ValidadorFechas::noches(ValidadorFechas::fecha($reserva['fecha_ingreso']), ValidadorFechas::fecha($reserva['fecha_egreso']));
         return ['cotizacion' => [
             'reserva_id' => (int) $reserva['id'],
             'tipo'       => $tipo,
