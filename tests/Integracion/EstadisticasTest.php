@@ -5,7 +5,7 @@ namespace Tests\Integracion;
 use App\Models\Devolucion;
 use App\Validacion\Estadisticas;
 
-//GET /unidades/estadisticas (RF-12): quién puede verlas, qué temporada muestra por defecto y que los números
+//GET /unidades/estadisticas (RF-12): quién puede verlas, qué período muestra por defecto, las fechas elegidas y que los números
 //salgan de las reservas que hay en la base. Las cuentas en sí se prueban en Tests\Unitarios\EstadisticasTest.
 final class EstadisticasTest extends CasoDeIntegracion
 {
@@ -116,8 +116,8 @@ final class EstadisticasTest extends CasoDeIntegracion
         $this->assertSame('0.0', $respuesta->json()['estadisticas']['ocupacion']);
     }
 
-    //Una unidad sin ninguna temporada cargada no es el estado vacío: primero hay que cargar una temporada
-    public function testLaUnidadSinTemporadasVuelveEnNull(): void
+    //Una unidad sin temporadas igual tiene estadísticas: por defecto, las de las últimas 30 noches
+    public function testLaUnidadSinTemporadasMuestraLasUltimas30Noches(): void
     {
         $propietario = $this->crearPropietarioEnBase();
         $unidad = $this->crearUnidadEnBase($propietario['id']);
@@ -125,9 +125,65 @@ final class EstadisticasTest extends CasoDeIntegracion
         $respuesta = $this->iniciarSesion($propietario['mail'])->get('/unidades/estadisticas', ['id' => $unidad]);
 
         $this->assertSame(200, $respuesta->codigo, $respuesta->cuerpo);
-        $this->assertSame([], $respuesta->json()['temporadas']);
-        $this->assertNull($respuesta->json()['temporada']);
-        $this->assertNull($respuesta->json()['estadisticas']);
+        $cuerpo = $respuesta->json();
+        $this->assertSame([], $cuerpo['temporadas']);
+        $this->assertNull($cuerpo['temporada']);
+        $this->assertSame(['desde' => $this->fecha('-30 days'), 'hasta' => $this->fecha('-1 days')], $cuerpo['periodo']);
+        $this->assertSame(30, $cuerpo['estadisticas']['noches_disponibles']);
+        $this->assertFalse($cuerpo['estadisticas']['hay_datos']);
+    }
+
+    //Por fechas se mide lo mismo que por temporada, aunque las fechas no sean las de ninguna temporada
+    public function testPorFechasCuentaLasReservasDeEsePeriodo(): void
+    {
+        ['cliente' => $cliente, 'unidad' => $unidad] = $this->unidadConTemporada();
+
+        //solo la primera reserva (4 noches, de -60 a -56) cae entre -60 y -51
+        $respuesta = $cliente->get('/unidades/estadisticas', [
+            'id' => $unidad, 'desde' => $this->fecha('-60 days'), 'hasta' => $this->fecha('-51 days'),
+        ]);
+
+        $this->assertSame(200, $respuesta->codigo, $respuesta->cuerpo);
+        $cuerpo = $respuesta->json();
+        $this->assertNull($cuerpo['temporada']);
+        $this->assertSame(['desde' => $this->fecha('-60 days'), 'hasta' => $this->fecha('-51 days')], $cuerpo['periodo']);
+        $this->assertSame(10, $cuerpo['estadisticas']['noches_disponibles']);
+        $this->assertSame(4, $cuerpo['estadisticas']['noches_ocupadas']);
+        $this->assertSame('40.0', $cuerpo['estadisticas']['ocupacion']);
+        $this->assertSame(1, $cuerpo['estadisticas']['reservas']);
+    }
+
+    //Si las fechas son justo las de una temporada (el atajo del front), la respuesta dice cuál es
+    public function testLasFechasDeUnaTemporadaLaReconocen(): void
+    {
+        ['cliente' => $cliente, 'unidad' => $unidad, 'temporada' => $temporada] = $this->unidadConTemporada();
+
+        $respuesta = $cliente->get('/unidades/estadisticas', [
+            'id' => $unidad, 'desde' => $this->fecha('-60 days'), 'hasta' => $this->fecha('-11 days'),
+        ]);
+
+        $this->assertSame(200, $respuesta->codigo, $respuesta->cuerpo);
+        $this->assertSame($temporada, $respuesta->json()['temporada']['id']);
+        $this->assertSame('20.0', $respuesta->json()['estadisticas']['ocupacion']);
+    }
+
+    //Fechas que faltan, que no son fechas, al revés o de más de dos años: 422 con un mensaje que se entiende
+    public function testFechasInvalidasSeRechazan(): void
+    {
+        ['cliente' => $cliente, 'unidad' => $unidad] = $this->unidadConTemporada();
+        $casos = [
+            [['desde' => '2026-12-01'], 'Elegí las fechas desde y hasta'],
+            [['desde' => '2026-02-30', 'hasta' => '2026-03-10'], 'Elegí las fechas desde y hasta'],
+            [['desde' => '2026-12-10', 'hasta' => '2026-12-01'], 'La fecha hasta no puede ser anterior a la fecha desde'],
+            [['desde' => '2024-01-01', 'hasta' => '2026-01-01'], 'El período puede ser de hasta dos años'],
+        ];
+
+        foreach ($casos as [$fechas, $error]) {
+            $respuesta = $cliente->get('/unidades/estadisticas', ['id' => $unidad] + $fechas);
+
+            $this->assertSame(422, $respuesta->codigo, json_encode($fechas));
+            $this->assertSame($error, $respuesta->json()['error']);
+        }
     }
 
     //Una unidad de un propietario, con una temporada de 50 noches ya terminada y tres reservas dentro:

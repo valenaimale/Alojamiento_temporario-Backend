@@ -5,7 +5,7 @@ namespace App\Validacion;
 use App\Database\Conexion;
 use App\Models\Devolucion;
 
-//Las estadísticas de una unidad en una temporada (RF-12, PN-12). No hay tabla que las guarde: se calculan sobre
+//Las estadísticas de una unidad en un período: unas fechas elegidas o una temporada (RF-12, PN-12). No hay tabla que las guarde: se calculan sobre
 //las reservas (decisión 10 de modelo-de-datos.md), porque guardarlas duplicaría datos que quedan desactualizados.
 //
 //Qué cuenta en una temporada:
@@ -16,7 +16,8 @@ use App\Models\Devolucion;
 //  - Los HUÉSPEDES RECURRENTES son el histórico de la unidad, no de la temporada: un huésped es recurrente
 //    porque volvió, y bien puede haber vuelto en otra temporada.
 //  - Si la temporada está EN CURSO, la ocupación se mide hasta anoche y no hasta su última noche: si no, toda
-//    temporada empezada daría una ocupación falsamente baja.
+//    temporada empezada daría una ocupación falsamente baja. Las noches que todavía no pasaron se informan aparte:
+//    cuántas son y cuántas ya están reservadas.
 //  - Una EXTENSIÓN (reservas.extiende_reserva_id, decisión #70) no es una reserva aparte: sus noches suman a la
 //    estadía de la reserva que extiende.
 //
@@ -38,7 +39,7 @@ class Estadisticas
     //tramo: no hubo retención por política, se devolvió todo (decisión #63).
     public const OTRAS_CANCELACIONES = 'otras';
 
-    //Las estadísticas de la temporada [$primeraNoche, $ultimaNoche] a partir de TODAS las reservas de la unidad.
+    //Las estadísticas del período [$primeraNoche, $ultimaNoche] a partir de TODAS las reservas de la unidad.
     //Cada reserva: id, huesped_id, extiende_reserva_id, fecha_ingreso, fecha_egreso, fecha_cobro, estado,
     //importe_total, cancelada_en y cancelada_por, como las guarda la tabla.
     //$hoy se pasa solo en los tests; en la aplicación sale de ValidadorFechas::hoy().
@@ -65,6 +66,7 @@ class Estadisticas
         }
 
         $nochesOcupadas = 0;
+        $nochesReservadasPorVenir = 0;//de anoche en adelante, hasta la última noche del período
         $centavosDeEsasNoches = 0;
         $nochesDeLaEstadia = [];    //id de la reserva raíz => noches, extensiones incluidas
         $raizEnLaTemporada = [];    //id de la reserva raíz => empieza dentro de la temporada
@@ -92,6 +94,7 @@ class Estadisticas
             if (in_array($reserva['estado'], self::OCUPAN, true)) {
                 $noches    = ValidadorFechas::noches($ingreso, $egreso);
                 $enVentana = self::nochesEnVentana($ingreso, $egreso, $desde, $corte);
+                $nochesReservadasPorVenir += self::nochesEnVentana($ingreso, $egreso, $corte, $hasta);
                 if ($noches > 0) {
                     $nochesDeLaEstadia[$idRaiz] = ($nochesDeLaEstadia[$idRaiz] ?? 0) + $noches;
                     if ($enVentana > 0) {
@@ -124,6 +127,8 @@ class Estadisticas
         return [
             'noches_disponibles'    => $nochesDisponibles,
             'noches_ocupadas'       => $nochesOcupadas,
+            'noches_por_venir'      => ValidadorFechas::noches($corte, $hasta),
+            'noches_reservadas_por_venir' => $nochesReservadasPorVenir,
             'ocupacion'             => $nochesDisponibles > 0
                 ? number_format($nochesOcupadas * 100 / $nochesDisponibles, 1, '.', '')
                 : '0.0',
@@ -228,6 +233,8 @@ class Estadisticas
         return [
             'noches_disponibles'    => 0,
             'noches_ocupadas'       => 0,
+            'noches_por_venir'      => 0,
+            'noches_reservadas_por_venir' => 0,
             'ocupacion'             => '0.0',
             'tarifa_promedio'       => '0.00',
             'estadia_promedio'      => '0.0',

@@ -95,6 +95,23 @@ final class EstadisticasTest extends TestCase
         $this->assertSame('8.0', $terminada['ocupacion']);
     }
 
+    //Las noches que todavía no pasaron no cuentan en la ocupación, pero se informa cuántas ya están reservadas:
+    //en un período que mira hacia adelante (del 01/12 al 01/03, por ejemplo) es lo único que dice algo
+    public function testLasNochesQueVienenSeInformanAparte(): void
+    {
+        $reservas = [
+            self::reserva(['id' => 1, 'fecha_ingreso' => '2027-01-01', 'fecha_egreso' => '2027-01-05']),//4 noches pasadas
+            self::reserva(['id' => 2, 'fecha_ingreso' => '2027-01-20', 'fecha_egreso' => '2027-01-25']),//5 por venir
+            self::reserva(['id' => 3, 'fecha_ingreso' => '2027-02-18', 'fecha_egreso' => '2027-02-22']),//2 adentro y 2 afuera
+        ];
+
+        $estadisticas = Estadisticas::calcular($reservas, self::PRIMERA_NOCHE, self::ULTIMA_NOCHE, new \DateTimeImmutable('2027-01-11'));
+
+        $this->assertSame(4, $estadisticas['noches_ocupadas']);
+        $this->assertSame(40, $estadisticas['noches_por_venir']);//50 noches, 10 ya pasaron
+        $this->assertSame(7, $estadisticas['noches_reservadas_por_venir']);
+    }
+
     //El primer día de la temporada todavía no hay noches medidas: no se divide por cero
     public function testElPrimerDiaDeLaTemporadaNoDividePorCero(): void
     {
