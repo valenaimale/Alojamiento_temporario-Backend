@@ -6,6 +6,7 @@ use App\Database\Conexion;
 use App\Request\Request;
 use App\Request\Respuesta;
 use App\Validacion\Estadia;
+use App\Validacion\Ubicacion;
 use App\Validacion\ValidadorFechas;
 
 //El detalle de una unidad para el huésped (US3.2) y su calendario. Es público: se usa con o sin sesión.
@@ -58,6 +59,8 @@ class AlojamientoController
                 'hora_check_in'     => substr($unidad['hora_check_in'], 0, 5),
                 'hora_check_out'    => substr($unidad['hora_check_out'], 0, 5),
                 'porcentaje_sena'   => $unidad['porcentaje_sena'],
+                //el punto público que eligió el propietario (no la dirección), para el mapa del detalle; null si no lo cargó
+                'ubicacion'         => $unidad['latitud'] === null ? null : Ubicacion::publica($unidad),
                 'politica'          => [
                     'retencion_mas_de_30'   => $unidad['retencion_mas_de_30'],
                     'retencion_de_15_a_30'  => $unidad['retencion_de_15_a_30'],
