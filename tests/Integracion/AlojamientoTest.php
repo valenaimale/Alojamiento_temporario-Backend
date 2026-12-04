@@ -60,6 +60,7 @@ final class AlojamientoTest extends CasoDeIntegracion
                 'hora_check_in'     => '14:00',
                 'hora_check_out'    => '10:00',
                 'porcentaje_sena'   => '20.00',
+                'ubicacion'         => null,
                 'politica'          => [
                     'retencion_mas_de_30'   => '30.00',
                     'retencion_de_15_a_30'  => '50.00',
@@ -70,6 +71,23 @@ final class AlojamientoTest extends CasoDeIntegracion
             'estadia' => null,
         ], $respuesta->json());
         $this->assertStringNotContainsString('Costanera 123', $respuesta->cuerpo);//la dirección no viaja, en ningún campo
+    }
+
+    //Con la ubicación pública cargada, el detalle la trae para el mapa: el punto, el barrio y las distancias
+    public function testTraeLaUbicacionPublicaParaElMapa(): void
+    {
+        $unidadId = $this->unidadPublicada([
+            'latitud' => -37.2639, 'longitud' => -56.97304, 'barrio' => 'Villa del Parque', 'metros_playa' => 110, 'metros_centro' => 300,
+        ]);
+
+        $respuesta = $this->detalle($unidadId);
+
+        $this->assertSame(200, $respuesta->codigo, $respuesta->cuerpo);
+        $this->assertEquals([
+            'latitud' => '-37.263900', 'longitud' => '-56.973040', 'barrio' => 'Villa del Parque',
+            'metros_playa' => 110, 'metros_centro' => 300,
+        ], $respuesta->json()['alojamiento']['ubicacion']);
+        $this->assertStringNotContainsString('Costanera 123', $respuesta->cuerpo);//la dirección exacta sigue sin viajar
     }
 
     //Con fechas disponibles: las noches, el total y la seña (20 % del total)
