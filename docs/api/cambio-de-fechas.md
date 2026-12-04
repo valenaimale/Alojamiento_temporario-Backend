@@ -7,8 +7,10 @@ Antes del día del ingreso, el huésped puede cambiar las fechas de una reserva 
 | Caso | Fechas nuevas | Qué pasa con la plata |
 |---|---|---|
 | **Extender** (`extender`) | Mismo ingreso, salida más tarde | Paga las noches que suma. |
-| **Reducir** (`reducir`) | Dentro de las fechas actuales, con menos noches | Cancelación parcial de las noches que libera: se retiene el % de la política sobre la parte de la seña de esas noches (L2-17). |
-| **Correr** (`correr`) | Cualquier otro cambio (puede cambiar también la cantidad de noches) | Si el total sube, paga la diferencia. Si baja, se descuenta del saldo, sin retención (L2-66). |
+| **Reducir** (`reducir`) | Dentro de las fechas actuales, con menos noches | El total baja y se descuenta del saldo, con la retención de la política (ver abajo). |
+| **Correr** (`correr`) | Cualquier otro cambio (puede cambiar también la cantidad de noches) | Si el total sube, paga la diferencia. Si baja, se descuenta del saldo. Si además quedan menos noches, lleva la misma retención que reducir. |
+
+**La retención depende de la cantidad de noches, no del caso** (decisión #84): si la estadía queda con menos noches que antes, se aplica la política de cancelación sobre la seña entera. Con las mismas noches o más, es solo un cambio de precio.
 
 Reglas para los tres:
 
@@ -74,7 +76,7 @@ No guarda nada. Es lo que el front muestra antes de confirmar.
 | `anterior` / `nuevo` | Las fechas, las noches, el total y la fecha de cobro, antes y después. `nuevo` trae además el descuento por estadía larga (`porcentaje_descuento` en `null` si no hay). |
 | `diferencia` | `nuevo.importe_total − anterior.importe_total`. Negativa si baja. |
 | `pagado` | Lo que el huésped ya pagó de esta reserva (seña y saldo confirmados). |
-| `retencion` | Solo al **reducir**: lo que se queda el propietario por las noches liberadas, con el tramo de la política según los días hasta la fecha de cobro **actual**. En los otros casos, `"0.00"`. |
+| `retencion` | Solo si la estadía queda con **menos noches** (#84): el % del tramo de la política sobre la seña, según los días hasta la fecha de cobro **actual**, con el tope de lo que se ahorra. Si no, `"0.00"`. |
 | `a_pagar_ahora` | Lo que hay que pagar en el momento, en la reserva de pago (`"0.00"` si no hay que pagar nada ya). |
 | `devolucion` | Lo que se le devuelve a la billetera (`"0.00"` si nada). |
 | `saldo_nuevo` | El saldo que le queda después del cambio (`"0.00"` si no queda). |
@@ -85,7 +87,15 @@ Cómo sale la cuenta, con `total_a_cubrir = nuevo.importe_total + retencion`:
 - si `pagado` ≥ `total_a_cubrir`: `devolucion = pagado − total_a_cubrir`, `saldo_nuevo = 0`;
 - si no, lo que falta (`total_a_cubrir − pagado`) va a `saldo_nuevo`, o a `a_pagar_ahora` si **se paga ya** (ver arriba).
 
-La retención al reducir es `porcentaje del tramo × seña × (total de las noches liberadas / total anterior)`. Por ejemplo: seña de $70.000 de un total de $350.000, se liberan noches por $70.000 (la quinta parte), y está en el tramo de 50 %. Entonces se retienen 50 % × $70.000 × 1/5 = **$7.000**.
+Con menos noches, la retención es `porcentaje del tramo × seña`, como en una cancelación, **con un tope**: nunca más que lo que se ahorra (`total anterior − total nuevo`), así acortar nunca cuesta más que no acortar. El tramo es el de hoy, según los días hasta la fecha de cobro **actual**. Con el saldo pagado no se puede acortar (#81).
+
+Ejemplos con una seña de $70.000 de un total de $350.000 (5 noches a $70.000):
+
+| Cambio | Tramo | Retención | Total a cubrir | Saldo nuevo |
+|---|---|---|---|---|
+| Acorta a 4 noches ($280.000) | 50 % | 50 % × $70.000 = **$35.000** (se ahorra $70.000) | $315.000 | $245.000 |
+| Acorta a 4 noches ($280.000) | 100 % | $70.000, el tope (lo que se ahorra) | $350.000 | $280.000: lo mismo que antes |
+| Mueve las 5 noches a fechas de $320.000 | — | $0: mismas noches | $320.000 | $250.000 |
 
 ## Confirmar
 

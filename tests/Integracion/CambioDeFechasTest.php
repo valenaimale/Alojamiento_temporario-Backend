@@ -163,8 +163,8 @@ final class CambioDeFechasTest extends CasoDeIntegracion
         $this->assertSame([], $this->cambios());
     }
 
-    //Reducir retiene el 30 % sobre la parte de la seña de las noches liberadas: 30 % × $70.000 × 2/5 = $8.400
-    public function test_CotizarReducirRetieneSobreLasNochesLiberadas(): void
+    //Acortar retiene el 30 % de la seña entera, como una cancelación: 30 % × $70.000 = $21.000 (#84)
+    public function test_CotizarReducirRetieneSobreLaSenaEntera(): void
     {
         // Arrange: la reserva es del +40 al +45; se queda con 3 noches
 
@@ -172,7 +172,8 @@ final class CambioDeFechasTest extends CasoDeIntegracion
         $cotizacion = $this->cotizar('+40 days', '+43 days')->json();
 
         // Assert
-        $this->assertSame(['reducir', '-140000.00', '8400.00', '148400.00'],
+        //$210.000 + $21.000 − $70.000 ya pagados
+        $this->assertSame(['reducir', '-140000.00', '21000.00', '161000.00'],
             [$cotizacion['tipo'], $cotizacion['diferencia'], $cotizacion['retencion'], $cotizacion['saldo_nuevo']]);
     }
 
