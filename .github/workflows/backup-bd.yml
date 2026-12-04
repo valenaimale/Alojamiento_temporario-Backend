@@ -1,17 +1,17 @@
-# Backup de la base de producción (Aiven), todos los días, con la prueba del restore incluida.
+# Backup de la base de producción (Aiven), cada hora, con la prueba del restore incluida.
 #
 #   1. Hace el dump de la base, lo comprime y lo cifra con BACKUP_CLAVE (scripts/backup/hacer-backup.sh).
 #   2. Lo restaura en un MySQL vacío de esta máquina y compara las filas de cada tabla
-#      (scripts/backup/restaurar-backup.sh): así se sabe cada día que el backup se puede recuperar.
+#      (scripts/backup/restaurar-backup.sh): así se sabe cada hora que el backup se puede recuperar.
 #   3. Lo guarda como artifact de esta ejecución durante 30 días (Actions → Backup de la base → la ejecución).
 #
-# Corre solo todos los días a las 04:00 de Argentina, y a mano con "Run workflow". Nunca escribe en producción:
+# Corre solo cada hora (en el minuto 17), y a mano con "Run workflow". Nunca escribe en producción:
 # solo la lee. Ver docs/backups.md (qué se respalda, dónde queda y cómo se restaura).
 name: Backup de la base
 
 on:
   schedule:
-    - cron: '0 7 * * *'   # 07:00 UTC = 04:00 de Argentina (fuera del horario de uso)
+    - cron: '17 * * * *'  # cada hora: como mucho se pierde una hora de datos (RPO de 1 hora)
   workflow_dispatch:      # el botón "Run workflow", para hacer un backup en el momento
   push:                   # y cuando cambian los scripts del backup: se prueban de verdad antes de mergear
     paths:
