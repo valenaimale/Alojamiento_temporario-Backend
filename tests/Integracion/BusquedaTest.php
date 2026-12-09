@@ -232,6 +232,56 @@ final class BusquedaTest extends CasoDeIntegracion
         }
     }
 
+    // ---------- cercanía ----------
+
+    //Con un punto y un radio: solo las unidades dentro del radio, de la más cercana a la más lejana (aunque sea más
+    //cara), cada una con su distancia. Las que no cargaron su punto no aparecen: no se sabe a cuánto quedan.
+    public function testBuscaCercaDeUnPuntoYOrdenaPorDistancia(): void
+    {
+        $localidadId = $this->localidadNueva();
+        $lejos = $this->unidadPublicada($localidadId, ['latitud' => -36.7100, 'longitud' => -56.6772]);//~1,4 km
+        $cercaCara = $this->unidadPublicada($localidadId, ['latitud' => -36.7230, 'longitud' => -56.6780]);//~75 m
+        $this->unidadPublicada($localidadId, ['latitud' => -36.6000, 'longitud' => -56.6772]);//~13,7 km: fuera del radio
+        $this->unidadPublicada($localidadId);//sin punto
+        $this->pdo()->prepare('UPDATE precio_noche SET precio = 90000 WHERE unidad_id = ?')->execute([$cercaCara]);
+
+        $respuesta = $this->cliente()->get('/buscar', [
+            'localidad_id' => $localidadId, 'ingreso' => $this->fecha('+10 days'), 'egreso' => $this->fecha('+12 days'),
+            'personas' => 2, 'cerca_lat' => '-36.7228', 'cerca_lng' => '-56.6772', 'radio_km' => '3',
+        ]);
+
+        $this->assertSame(200, $respuesta->codigo, $respuesta->cuerpo);
+        $unidades = $respuesta->json()['unidades'];
+        $this->assertSame([$cercaCara, $lejos], array_column($unidades, 'id'));
+        $this->assertEqualsWithDelta(75, $unidades[0]['distancia_metros'], 15);
+        $this->assertEqualsWithDelta(1424, $unidades[1]['distancia_metros'], 30);
+    }
+
+    //Sin cercanía, la respuesta no trae distancias (y sigue igual que siempre)
+    public function testSinCercaniaNoHayDistancias(): void
+    {
+        $localidadId = $this->localidadNueva();
+        $this->unidadPublicada($localidadId, ['latitud' => -36.7230, 'longitud' => -56.6780]);
+
+        $unidades = $this->buscar($localidadId, '+10 days', '+12 days')->json()['unidades'];
+
+        $this->assertArrayNotHasKey('distancia_metros', $unidades[0]);
+    }
+
+    //Una cercanía mal armada se rechaza con un mensaje claro
+    public function testRechazaUnaCercaniaInvalida(): void
+    {
+        $localidadId = $this->localidadNueva();
+
+        $respuesta = $this->cliente()->get('/buscar', [
+            'localidad_id' => $localidadId, 'ingreso' => $this->fecha('+10 days'), 'egreso' => $this->fecha('+12 days'),
+            'personas' => 2, 'cerca_lat' => '-36.7228', 'cerca_lng' => '-56.6772', 'radio_km' => '500',
+        ]);
+
+        $this->assertSame(422, $respuesta->codigo);
+        $this->assertSame('La distancia tiene que ser de 0,1 a 50 km', $respuesta->json()['error']);
+    }
+
     //Los límites que sí se aceptan: ingreso mañana, 60 noches, 50 personas
     public function testAceptaLosLimites(): void
     {

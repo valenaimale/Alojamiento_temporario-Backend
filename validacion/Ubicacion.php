@@ -9,6 +9,11 @@ final class Ubicacion
     // Los campos de la ubicación pública, en el orden de las columnas de unidades
     public const CAMPOS = ['latitud', 'longitud', 'barrio', 'metros_playa', 'metros_centro'];
 
+    // La búsqueda por cercanía: radio si no viene, y el más grande que se acepta (una zona, no una provincia)
+    public const RADIO_POR_DEFECTO_KM = 5;
+    public const RADIO_MAXIMO_KM = 50;
+    private const RADIO_TIERRA_METROS = 6371000;
+
     // Valida la ubicación que manda el propietario. Todo es opcional, pero latitud y longitud van juntas.
     // Devuelve ['error' => mensaje] o los cinco campos listos para guardar (null los que no vinieron).
     public static function validar(array $datos): array
@@ -40,6 +45,33 @@ final class Ubicacion
             $ubicacion[$campo] = $valor === '' ? null : (int) $valor;
         }
         return $ubicacion;
+    }
+
+    // El centro y el radio de una búsqueda por cercanía (GET /buscar?cerca_lat=..&cerca_lng=..&radio_km=..).
+    // Devuelve null si no se pidió (los dos vacíos), ['error' => mensaje] o ['latitud', 'longitud', 'radio_metros'].
+    public static function validarCercania(string $latitud, string $longitud, string $radioKm): ?array
+    {
+        if ($latitud === '' && $longitud === '') {
+            return null;
+        }
+        if (!is_numeric($latitud) || !is_numeric($longitud) || abs((float) $latitud) > 90 || abs((float) $longitud) > 180) {
+            return ['error' => 'Elegí en el mapa el punto cerca del cual querés buscar'];
+        }
+        $radio = $radioKm === '' ? (float) self::RADIO_POR_DEFECTO_KM : (is_numeric($radioKm) ? (float) $radioKm : -1.0);
+        if ($radio < 0.1 || $radio > self::RADIO_MAXIMO_KM) {
+            return ['error' => 'La distancia tiene que ser de 0,1 a ' . self::RADIO_MAXIMO_KM . ' km'];
+        }
+        return ['latitud' => (float) $latitud, 'longitud' => (float) $longitud, 'radio_metros' => (int) round($radio * 1000)];
+    }
+
+    // La distancia en línea recta entre dos puntos, en metros enteros (fórmula del haversine, sobre una Tierra esférica:
+    // el error es menor al 0,5 %, de sobra para "a cuánto queda")
+    public static function distanciaMetros(float $latitud1, float $longitud1, float $latitud2, float $longitud2): int
+    {
+        $dLatitud = deg2rad($latitud2 - $latitud1);
+        $dLongitud = deg2rad($longitud2 - $longitud1);
+        $a = sin($dLatitud / 2) ** 2 + cos(deg2rad($latitud1)) * cos(deg2rad($latitud2)) * sin($dLongitud / 2) ** 2;
+        return (int) round(2 * self::RADIO_TIERRA_METROS * asin(min(1.0, sqrt($a))));
     }
 
     // Solo los campos de la ubicación pública de una fila (de la base o de lo que mandó el front)

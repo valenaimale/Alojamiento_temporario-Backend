@@ -30,13 +30,17 @@ GET /buscar?localidad_id=1&ingreso=2026-12-05&egreso=2026-12-10&personas=4
 | `ingreso`, `egreso` | Obligatorios |
 | `personas` | Obligatorio, de 1 a 50 |
 | `localidad_id` | **Opcional**: sin localidad, busca en todos los destinos. Si viene, tiene que ser una localidad activa (`GET /localidades`) |
+| `cerca_lat`, `cerca_lng` | **Opcionales, juntos**: el punto cerca del cual buscar (el que se elige en el mapa, o la ubicación del huésped) |
+| `radio_km` | **Opcional**, con el punto: de 0,1 a 50 km (5 si no viene) |
 
 Devuelve las unidades **publicadas**, **disponibles** (no fuera de servicio), de una localidad activa, con **capacidad** para todas las personas y que **se pueden reservar en esas fechas**. Ordenadas de la más barata a la más cara.
+
+**Búsqueda por cercanía:** con `cerca_lat` y `cerca_lng`, solo vienen las unidades cuyo punto público está dentro del radio, **de la más cercana a la más lejana**, y cada una trae `distancia_metros` (en línea recta, desde el punto). Las que no cargaron su punto no aparecen, porque no se sabe a cuánto quedan. Las `grupales` vienen si alguna de sus unidades está dentro del radio, con la distancia de la más cercana. Sin cercanía, la respuesta no trae `distancia_metros`.
 
 | Código | Cuerpo | Cuándo |
 |---|---|---|
 | `200` | `{"unidades": [{"id": 1, "nombre": "Cabaña del Mar", "localidad": "Las Grutas", "provincia": "Río Negro", "capacidad": 4, "foto_principal": "https://res.cloudinary.com/...", "noches": 5, "precio_total": "350000.00"}, ...]}` (o `[]`) | |
-| `422` | `{"error": "El ingreso tiene que ser de mañana en adelante"}`, `{"error": "Indicá cuántas personas van a ser (de 1 a 50)"}`, `{"error": "Elegí una localidad de la lista"}` (y uno por cada regla) | Algún parámetro no cumple las reglas. |
+| `422` | `{"error": "El ingreso tiene que ser de mañana en adelante"}`, `{"error": "Indicá cuántas personas van a ser (de 1 a 50)"}`, `{"error": "Elegí una localidad de la lista"}`, `{"error": "La distancia tiene que ser de 0,1 a 50 km"}` (y uno por cada regla) | Algún parámetro no cumple las reglas. |
 
 La respuesta trae además **`grupales`**: las unidades grupales que corresponden a esa búsqueda (US4.4), armadas con sus unidades libres. Cuándo aparecen y qué traen está en [unidades-grupales.md](unidades-grupales.md).
 
