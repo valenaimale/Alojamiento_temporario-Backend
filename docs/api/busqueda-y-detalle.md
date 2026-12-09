@@ -37,6 +37,8 @@ Devuelve las unidades **publicadas**, **disponibles** (no fuera de servicio), de
 
 **Búsqueda por cercanía:** con `cerca_lat` y `cerca_lng`, solo vienen las unidades cuyo punto público está dentro del radio, **de la más cercana a la más lejana**, y cada una trae `distancia_metros` (en línea recta, desde el punto). Las que no cargaron su punto no aparecen, porque no se sabe a cuánto quedan. Las `grupales` vienen si alguna de sus unidades está dentro del radio, con la distancia de la más cercana. Sin cercanía, la respuesta no trae `distancia_metros`.
 
+**`centro`**: con `localidad_id`, el centro de esa localidad (`{"latitud": "-36.722800", "longitud": "-56.677200"}`) para que el mapa del listado arranque ahí; `null` sin localidad o si la localidad no tiene centro cargado.
+
 | Código | Cuerpo | Cuándo |
 |---|---|---|
 | `200` | `{"unidades": [{"id": 1, "nombre": "Cabaña del Mar", "localidad": "Las Grutas", "provincia": "Río Negro", "capacidad": 4, "foto_principal": "https://res.cloudinary.com/...", "noches": 5, "precio_total": "350000.00"}, ...]}` (o `[]`) | |

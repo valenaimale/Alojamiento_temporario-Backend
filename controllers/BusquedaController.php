@@ -34,13 +34,17 @@ class BusquedaController
 
         $pdo = Conexion::obtener();
         $localidadId = null;
+        $centro = null;
         if (Request::parametroGet('localidad_id') !== '') {
             $localidadId = Request::enteroDeLaUrl('localidad_id');
-            $consulta = $pdo->prepare('SELECT 1 FROM localidades WHERE id = ? AND activa = 1');
+            $consulta = $pdo->prepare('SELECT latitud, longitud FROM localidades WHERE id = ? AND activa = 1');
             $consulta->execute([$localidadId ?? 0]);
-            if ($localidadId === null || !$consulta->fetchColumn()) {
+            $localidad = $localidadId === null ? false : $consulta->fetch();
+            if ($localidad === false) {
                 return Respuesta::error('Elegí una localidad de la lista');
             }
+            //el centro de la localidad, para que el mapa del listado arranque ahí (null si no tiene cargado)
+            $centro = $localidad['latitud'] === null ? null : ['latitud' => $localidad['latitud'], 'longitud' => $localidad['longitud']];
         }
         $cerca = Ubicacion::validarCercania(
             Request::parametroGet('cerca_lat'), Request::parametroGet('cerca_lng'), Request::parametroGet('radio_km')
@@ -98,7 +102,11 @@ class BusquedaController
         usort($unidades, fn ($a, $b) => ($a['distancia_metros'] ?? 0) <=> ($b['distancia_metros'] ?? 0)
             ?: (float) $a['precio_total'] <=> (float) $b['precio_total']);
 
-        Respuesta::json(['unidades' => $unidades, 'grupales' => $this->grupales($fechas, $personas, $localidadId, $cerca)]);
+        Respuesta::json([
+            'unidades' => $unidades,
+            'grupales' => $this->grupales($fechas, $personas, $localidadId, $cerca),
+            'centro'   => $centro,
+        ]);
     }
 
     //Metros desde el centro de la búsqueda por cercanía hasta el punto público de la unidad
