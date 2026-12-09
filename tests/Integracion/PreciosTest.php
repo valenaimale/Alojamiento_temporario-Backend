@@ -126,6 +126,7 @@ final class PreciosTest extends CasoDeIntegracion
     {
         [$cliente, $unidadId] = $this->propietarioConUnidad();
         $this->agregarFotoEnBase($unidadId);
+        $this->ubicarEnBase($unidadId);
         $this->assertNotEmpty($cliente->get('/unidades/resumen', ['id' => $unidadId])->json()['unidad']['faltantes']);
 
         $this->cargar($cliente, $unidadId, '+1 day', '+6 months', 70000);

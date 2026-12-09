@@ -26,7 +26,7 @@ final class ResumenUnidadTest extends CasoDeIntegracion
             'disponible'           => true,
             'motivo_no_disponible' => null,
             'es_propietario'       => true,
-            'faltantes'            => [$this->faltaPrecio($this->nochesExigidasParaPublicar()), self::FALTA_FOTO],
+            'faltantes'            => [$this->faltaPrecio($this->nochesExigidasParaPublicar()), self::FALTA_FOTO, \App\Validacion\ReglasPublicacion::FALTA_UBICACION],
             'precios_hasta'        => null,
         ], $respuesta->json()['unidad']);
     }
@@ -83,7 +83,7 @@ final class ResumenUnidadTest extends CasoDeIntegracion
     }
 
     //Precios (decidido el 29/10): cada noche desde mañana hasta dentro de 6 meses tiene precio o está bloqueada.
-    //Todas las unidades de este test tienen foto, así solo se mira el precio.
+    //Todas las unidades de este test tienen foto y punto en el mapa, así solo se mira el precio.
     public function testLaReglaDePublicacionPideSeisMesesDePrecios(): void
     {
         $propietario = $this->crearPropietarioEnBase();
@@ -92,6 +92,7 @@ final class ResumenUnidadTest extends CasoDeIntegracion
         $unidadConFoto = function () use ($propietario) {
             $id = $this->crearUnidadEnBase($propietario['id']);
             $this->agregarFotoEnBase($id);
+            $this->ubicarEnBase($id);
             return $id;
         };
         $todas = $this->nochesExigidasParaPublicar();
@@ -149,6 +150,7 @@ final class ResumenUnidadTest extends CasoDeIntegracion
         $propietario = $this->crearPropietarioEnBase();
         $unidadId = $this->crearUnidadEnBase($propietario['id']);
         $this->cargarPreciosParaPublicarEnBase($unidadId, $propietario['id']);
+        $this->ubicarEnBase($unidadId);
         $cliente = $this->iniciarSesion($propietario['mail']);
 
         $this->assertSame([self::FALTA_FOTO], $cliente->get('/unidades/resumen', ['id' => $unidadId])->json()['unidad']['faltantes']);

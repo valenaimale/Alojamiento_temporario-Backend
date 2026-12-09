@@ -288,11 +288,11 @@ final class BusquedaTest extends CasoDeIntegracion
 
         $respuesta = $this->cliente()->get('/buscar', [
             'localidad_id' => $localidadId, 'ingreso' => $this->fecha('+10 days'), 'egreso' => $this->fecha('+12 days'),
-            'personas' => 2, 'cerca_lat' => '-36.7228', 'cerca_lng' => '-56.6772', 'radio_km' => '500',
+            'personas' => 2, 'cerca_lat' => '-36.7228', 'cerca_lng' => '-56.6772', 'radio_km' => '1500',
         ]);
 
         $this->assertSame(422, $respuesta->codigo);
-        $this->assertSame('La distancia tiene que ser de 0,1 a 50 km', $respuesta->json()['error']);
+        $this->assertSame('La distancia tiene que ser de 0,1 a 1000 km', $respuesta->json()['error']);
     }
 
     //Los límites que sí se aceptan: ingreso mañana, 60 noches, 50 personas

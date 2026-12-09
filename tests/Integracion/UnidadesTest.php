@@ -212,6 +212,7 @@ final class UnidadesTest extends CasoDeIntegracion
         ]);
         $this->asignarAdministradorEnBase($administrada, $administrador['id'], 15);
         $this->cargarPreciosParaPublicarEnBase($administrada, $propietario['id']);
+        $this->ubicarEnBase($administrada);
         $this->agregarFotoConUrlPropia($administrada, 0);
         $this->agregarFotoConUrlPropia($administrada, 1);
 
@@ -241,7 +242,7 @@ final class UnidadesTest extends CasoDeIntegracion
                 'foto_principal'     => null,
                 'administrador'      => null,
                 'deposito_garantia'  => '15000.00',
-                'faltantes'          => [$this->faltaPrecio($this->nochesExigidasParaPublicar()), self::FALTA_FOTO],
+                'faltantes'          => [$this->faltaPrecio($this->nochesExigidasParaPublicar()), self::FALTA_FOTO, \App\Validacion\ReglasPublicacion::FALTA_UBICACION],
             ],
         ], $respuesta->json()['unidades']);
     }

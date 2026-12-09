@@ -31,7 +31,7 @@ GET /buscar?localidad_id=1&ingreso=2026-12-05&egreso=2026-12-10&personas=4
 | `personas` | Obligatorio, de 1 a 50 |
 | `localidad_id` | **Opcional**: sin localidad, busca en todos los destinos. Si viene, tiene que ser una localidad activa (`GET /localidades`) |
 | `cerca_lat`, `cerca_lng` | **Opcionales, juntos**: el punto cerca del cual buscar (el que se elige en el mapa, o la ubicación del huésped) |
-| `radio_km` | **Opcional**, con el punto: de 0,1 a 50 km (5 si no viene) |
+| `radio_km` | **Opcional**, con el punto: de 0,1 a 1000 km (5 si no viene). El mapa del listado busca en lo que se ve, así que con el mapa alejado el radio es grande |
 
 Devuelve las unidades **publicadas**, **disponibles** (no fuera de servicio), de una localidad activa, con **capacidad** para todas las personas y que **se pueden reservar en esas fechas**. Ordenadas de la más barata a la más cara.
 
@@ -42,7 +42,7 @@ Devuelve las unidades **publicadas**, **disponibles** (no fuera de servicio), de
 | Código | Cuerpo | Cuándo |
 |---|---|---|
 | `200` | `{"unidades": [{"id": 1, "nombre": "Cabaña del Mar", "localidad": "Las Grutas", "provincia": "Río Negro", "capacidad": 4, "foto_principal": "https://res.cloudinary.com/...", "noches": 5, "precio_total": "350000.00"}, ...]}` (o `[]`) | |
-| `422` | `{"error": "El ingreso tiene que ser de mañana en adelante"}`, `{"error": "Indicá cuántas personas van a ser (de 1 a 50)"}`, `{"error": "Elegí una localidad de la lista"}`, `{"error": "La distancia tiene que ser de 0,1 a 50 km"}` (y uno por cada regla) | Algún parámetro no cumple las reglas. |
+| `422` | `{"error": "El ingreso tiene que ser de mañana en adelante"}`, `{"error": "Indicá cuántas personas van a ser (de 1 a 50)"}`, `{"error": "Elegí una localidad de la lista"}`, `{"error": "La distancia tiene que ser de 0,1 a 1000 km"}` (y uno por cada regla) | Algún parámetro no cumple las reglas. |
 
 La respuesta trae además **`grupales`**: las unidades grupales que corresponden a esa búsqueda (US4.4), armadas con sus unidades libres. Cuándo aparecen y qué traen está en [unidades-grupales.md](unidades-grupales.md).
 

@@ -2,7 +2,7 @@
 
 namespace Tests\Integracion;
 
-//Publicar y pausar una unidad (US3.1): solo con lo que piden las reglas de publicación (precio y foto),
+//Publicar y pausar una unidad (US3.1): solo con lo que piden las reglas de publicación (precio, foto y punto en el mapa),
 //y solo el propietario.
 final class PublicacionTest extends CasoDeIntegracion
 {
@@ -14,11 +14,12 @@ final class PublicacionTest extends CasoDeIntegracion
         return [$this->iniciarSesion($propietario['mail']), $unidadId, $propietario['id']];
     }
 
-    //Le da a la unidad lo que necesita para publicarse: precios para los próximos meses y una foto
+    //Le da a la unidad lo que necesita para publicarse: precios para los próximos meses, una foto y su punto en el mapa
     private function completarParaPublicar(int $unidadId, int $propietarioId): void
     {
         $this->cargarPreciosParaPublicarEnBase($unidadId, $propietarioId);
         $this->agregarFotoEnBase($unidadId);
+        $this->ubicarEnBase($unidadId);
     }
 
     //El estado de publicación guardado en la base
@@ -50,7 +51,7 @@ final class PublicacionTest extends CasoDeIntegracion
         $this->assertSame(422, $respuesta->codigo, $respuesta->cuerpo);
         $this->assertSame([
             'error'     => 'Para publicarla te falta completar algunas cosas',
-            'faltantes' => [$this->faltaPrecio($this->nochesExigidasParaPublicar()), 'Subí al menos una foto'],
+            'faltantes' => [$this->faltaPrecio($this->nochesExigidasParaPublicar()), 'Subí al menos una foto', \App\Validacion\ReglasPublicacion::FALTA_UBICACION],
         ], $respuesta->json());
         $this->assertSame('borrador', $this->estado($unidadId));
     }
@@ -60,11 +61,26 @@ final class PublicacionTest extends CasoDeIntegracion
     {
         [$cliente, $unidadId, $propietarioId] = $this->propietarioConUnidad();
         $this->cargarPreciosParaPublicarEnBase($unidadId, $propietarioId);
+        $this->ubicarEnBase($unidadId);
 
         $respuesta = $cliente->post('/unidades/publicar', ['unidad_id' => $unidadId]);
 
         $this->assertSame(422, $respuesta->codigo, $respuesta->cuerpo);
         $this->assertSame(['Subí al menos una foto'], $respuesta->json()['faltantes']);
+    }
+
+    //Con precio y foto pero sin el punto en el mapa tampoco (decidido el 09/12): la búsqueda es por mapa
+    public function testSinUbicacionNoSePublica(): void
+    {
+        [$cliente, $unidadId, $propietarioId] = $this->propietarioConUnidad();
+        $this->cargarPreciosParaPublicarEnBase($unidadId, $propietarioId);
+        $this->agregarFotoEnBase($unidadId);
+
+        $respuesta = $cliente->post('/unidades/publicar', ['unidad_id' => $unidadId]);
+
+        $this->assertSame(422, $respuesta->codigo, $respuesta->cuerpo);
+        $this->assertSame([\App\Validacion\ReglasPublicacion::FALTA_UBICACION], $respuesta->json()['faltantes']);
+        $this->assertSame('borrador', $this->estado($unidadId));
     }
 
     //Una unidad fuera de servicio por un daño no se publica, aunque tenga todo

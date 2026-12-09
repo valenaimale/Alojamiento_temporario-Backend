@@ -192,6 +192,12 @@ abstract class CasoDeIntegracion extends TestCase
         return (int) $this->pdo()->lastInsertId();
     }
 
+    //Le marca a la unidad su punto en el mapa (en Mar de Ajó), que se exige para publicar
+    protected function ubicarEnBase(int $unidadId): void
+    {
+        $this->pdo()->prepare('UPDATE unidades SET latitud = -36.722800, longitud = -56.677200 WHERE id = ?')->execute([$unidadId]);
+    }
+
     //Una temporada de la unidad (alta, media o baja) con su mínimo de noches. Devuelve su id.
     protected function crearTemporadaEnBase(int $unidadId, string $nombre, string $inicio, string $fin, int $minimoNoches = 1): int
     {

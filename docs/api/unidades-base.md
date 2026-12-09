@@ -32,7 +32,7 @@ Los datos de la página central de una unidad: su nombre, su estado y qué le fa
 
 | Código | Cuerpo | Cuándo |
 |---|---|---|
-| `200` | `{"unidad": {"id": 5, "nombre": "Cabaña del Mar", "localidad": "Las Grutas", "provincia": "Río Negro", "estado_publicacion": "borrador", "disponible": true, "motivo_no_disponible": null, "es_propietario": true, "faltantes": ["Cargá el precio de todas las noches hasta el 29/04/2027 (te faltan 182)", "Subí al menos una foto"], "precios_hasta": null}}` | El usuario es el propietario o el administrador de la unidad. |
+| `200` | `{"unidad": {"id": 5, "nombre": "Cabaña del Mar", "localidad": "Las Grutas", "provincia": "Río Negro", "estado_publicacion": "borrador", "disponible": true, "motivo_no_disponible": null, "es_propietario": true, "faltantes": ["Cargá el precio de todas las noches hasta el 29/04/2027 (te faltan 182)", "Subí al menos una foto", "Marcá en el mapa dónde queda el alojamiento (Ubicación en el mapa)"], "precios_hasta": null}}` | El usuario es el propietario o el administrador de la unidad. |
 | `401` | `{"error": "No hay sesión iniciada"}` | No hay sesión, o expiró. |
 | `404` | `{"error": "No encontramos esa unidad"}` | La unidad no existe, o el usuario no es su propietario ni su administrador. |
 | `422` | `{"error": "Unidad inválida"}` | Falta el `id`, o no es un entero positivo. |

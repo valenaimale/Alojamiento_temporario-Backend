@@ -13,12 +13,14 @@ use App\Database\Conexion;
 class ReglasPublicacion
 {
     private const MAXIMO_NOCHES_A_MIRAR = 730;   //preciosHasta mira como mucho dos años hacia adelante
+    public const FALTA_UBICACION = 'Marcá en el mapa dónde queda el alojamiento (Ubicación en el mapa)';
 
     //Devuelve la lista de lo que falta, con un mensaje para el propietario por cada cosa. Vacía = se puede publicar.
     //  - Precios (decidido el 29/10, reemplaza a RN-01): cada noche desde mañana hasta dentro de N meses
     //    (parámetro meses_precios_para_publicar) tiene precio vigente o está bloqueada. Una noche bloqueada
     //    no necesita precio: el propietario no la va a alquilar.
     //  - Al menos una foto (decidido el 28/10): en la búsqueda, una unidad sin foto genera desconfianza.
+    //  - El punto en el mapa (decidido el 09/12): la búsqueda es por mapa, y una unidad sin punto no aparece en él.
     public static function faltantes(int $unidadId): array
     {
         $faltantes = [];
@@ -38,6 +40,12 @@ class ReglasPublicacion
         $consulta->execute([$unidadId]);
         if (!$consulta->fetchColumn()) {
             $faltantes[] = 'Subí al menos una foto';
+        }
+
+        $consulta = Conexion::obtener()->prepare('SELECT latitud FROM unidades WHERE id = ?');
+        $consulta->execute([$unidadId]);
+        if ($consulta->fetchColumn() === null) {
+            $faltantes[] = self::FALTA_UBICACION;
         }
 
         return $faltantes;
