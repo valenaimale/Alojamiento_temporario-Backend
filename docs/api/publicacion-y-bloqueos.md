@@ -37,7 +37,7 @@ Solo el propietario.
 | `200` | `{"ok": "Publicaste la unidad: ya aparece en la búsqueda", "estado_publicacion": "publicada"}` | Estaba en borrador o pausada y cumple las reglas. |
 | `200` | `{"ok": "La unidad ya está publicada", "estado_publicacion": "publicada"}` | Ya estaba publicada: no cambia nada. |
 | `409` | `{"error": "No se puede publicar: la unidad está fuera de servicio"}` | La unidad no está disponible por un daño (Épica 8). |
-| `422` | `{"error": "Para publicarla te falta completar algunas cosas", "faltantes": ["Cargá el precio de todas las noches hasta el 29/04/2027 (te faltan 23)", "Subí al menos una foto"]}` | No cumple alguna regla. `faltantes` dice cuáles. |
+| `422` | `{"error": "Para publicarla te falta completar algunas cosas", "faltantes": ["Cargá el precio de todas las noches hasta el 29/04/2027 (te faltan 23)", "Subí al menos una foto", "Marcá en el mapa dónde queda el alojamiento (Ubicación en el mapa)"]}` | No cumple alguna regla: precios de los próximos meses, al menos una foto y el punto en el mapa (decidido el 09/12: la búsqueda es por mapa). `faltantes` dice cuáles. |
 
 ### Pausar
 
