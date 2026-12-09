@@ -146,6 +146,8 @@ php scripts/sincronizar-calendarios.php             # todos
 php scripts/sincronizar-calendarios.php --unidad=5  # los de una unidad
 ```
 
+Un enlace que no anda (no responde, devuelve un error o no es un iCal) queda como **aviso** en el log y en `ultimo_error`, y el script sale con 0: lo tiene que arreglar el propietario, y no tiene sentido que el cron se marque como fallido (y mande un mail) cada 10 minutos por eso. Sale con 1 solo si falla algo nuestro, como no poder guardar los bloqueos.
+
 ### Los calendarios de una unidad
 
 ```
@@ -200,7 +202,7 @@ POST /unidades/calendarios/sincronizar
 {"ok": "Se bloquearon 2 períodos, se liberó 1",
  "resultados": [{"id": 3, "nombre": "Booking", "unidad_id": 5, "bloqueadas": 2, "liberadas": 1,
                  "conflictos": [{"desde": "2027-03-10", "hasta": "2027-03-14", "motivo": "reserva"}],
-                 "error": null}]}
+                 "error": null, "error_del_enlace": false}]}
 ```
 
-`conflictos` son los períodos que **no** se bloquearon porque esas noches ya estaban ocupadas acá (`motivo`: `reserva` o `bloqueo`): es lo que el propietario tiene que mirar, porque significa que la misma noche está vendida en los dos lados. `error` no es `null` cuando ese calendario no respondió.
+`conflictos` son los períodos que **no** se bloquearon porque esas noches ya estaban ocupadas acá (`motivo`: `reserva` o `bloqueo`): es lo que el propietario tiene que mirar, porque significa que la misma noche está vendida en los dos lados. `error` no es `null` cuando ese calendario no se pudo sincronizar; `error_del_enlace` es `true` si el problema es el enlace (no responde o no es un iCal), que lo arregla el propietario, y `false` si falló algo nuestro.

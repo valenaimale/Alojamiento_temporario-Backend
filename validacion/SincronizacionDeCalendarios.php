@@ -28,7 +28,9 @@ class SincronizacionDeCalendarios
     private const YA_LO_BLOQUEO_ESTE = 'mismo_calendario';
 
     //Sincroniza los calendarios de una unidad, o todos si $unidadId es null (el cron).
-    //Devuelve una fila por calendario: ['id', 'nombre', 'unidad_id', 'bloqueadas', 'liberadas', 'conflictos', 'error'].
+    //Devuelve una fila por calendario: ['id', 'nombre', 'unidad_id', 'bloqueadas', 'liberadas', 'conflictos', 'error',
+    //'error_del_enlace']. error_del_enlace es true si el problema es el enlace (no responde, no es un iCal): lo
+    //arregla el propietario, no es una falla nuestra.
     public static function sincronizar(?int $unidadId = null, ?callable $bajar = null): array
     {
         $consulta = Conexion::obtener()->prepare(
@@ -54,16 +56,18 @@ class SincronizacionDeCalendarios
             'liberadas'  => 0,
             'conflictos' => [],
             'error'      => null,
+            'error_del_enlace' => false,
         ];
 
         try {
             $texto = ($bajar ?? [self::class, 'bajar'])($calendario['url']);
             $eventos = CalendarioICal::eventos($texto);
         } catch (\Throwable $problema) {
-            //no se pudo leer: se anota y se deja todo como está
+            //no se pudo leer: se anota y se deja todo como está. Es un aviso y no un error: el enlace lo cargó el
+            //propietario, que ve el problema en la pantalla de su unidad
             self::anotarError((int) $calendario['id'], $problema->getMessage());
-            Log::error('No se pudo sincronizar el calendario ' . $calendario['id'] . ': ' . $problema->getMessage());
-            return ['error' => $problema->getMessage()] + $resultado;
+            Log::warning('No se pudo sincronizar el calendario ' . $calendario['id'] . ': ' . $problema->getMessage());
+            return ['error' => $problema->getMessage(), 'error_del_enlace' => true] + $resultado;
         }
 
         $aplicado = self::aplicar($calendario, $eventos);
@@ -125,7 +129,6 @@ class SincronizacionDeCalendarios
         $codigo = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
         $ubicacion = curl_getinfo($curl, CURLINFO_REDIRECT_URL) ?: null;
         $error = curl_error($curl);
-        curl_close($curl);
 
         return [$respuesta === false ? false : (string) $respuesta, $codigo, $ubicacion, $error];
     }

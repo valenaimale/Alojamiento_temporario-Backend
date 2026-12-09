@@ -9,7 +9,9 @@
 //
 //Es seguro correrlo cada pocos minutos: un evento que no cambió no se vuelve a escribir. Un calendario que no
 //responde no frena a los demás ni libera lo que ya estaba bloqueado: se le anota el error (calendarios_externos
-//.ultimo_error) y el propietario lo ve en la pantalla de su unidad. Sale con 1 si alguno falló.
+//.ultimo_error) y el propietario lo ve en la pantalla de su unidad. Un enlace que no anda (no responde, no es un
+//iCal) es un aviso: lo arregla el propietario, así que el script sale con 0 y el cron no se marca como fallido.
+//Sale con 1 solo si falló algo nuestro (no se pudieron guardar los bloqueos).
 //La carpeta scripts/ está fuera de index/, así que el servidor web no la expone.
 
 use App\Database\Conexion;
@@ -37,7 +39,7 @@ if ((int) $pdo->query("SELECT GET_LOCK('sincronizar_calendarios', 0)")->fetchCol
 
 $resultados = SincronizacionDeCalendarios::sincronizar($unidadId);
 
-$conError = 0;
+$conError = 0;//solo las fallas nuestras: las de un enlace del propietario son avisos
 foreach ($resultados as $resultado) {
     $linea = sprintf(
         'Unidad %d · %s: %d bloqueados, %d liberados',
@@ -49,7 +51,9 @@ foreach ($resultados as $resultado) {
     if ($resultado['conflictos'] !== []) {
         $linea .= ', ' . count($resultado['conflictos']) . ' sin bloquear porque esas noches ya estaban ocupadas';
     }
-    if ($resultado['error'] !== null) {
+    if ($resultado['error'] !== null && $resultado['error_del_enlace']) {
+        $linea .= ' · AVISO (el enlace lo tiene que revisar el propietario): ' . $resultado['error'];
+    } elseif ($resultado['error'] !== null) {
         $conError++;
         $linea .= ' · ERROR: ' . $resultado['error'];
     }
