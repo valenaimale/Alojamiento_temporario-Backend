@@ -73,7 +73,7 @@ final class BusquedaTest extends CasoDeIntegracion
             'importe_sin_descuento' => '350000.00',
             'porcentaje_descuento'  => '0.00',//sin descuentos por estadía larga
             'precio_total'   => '350000.00',
-        ]], 'grupales' => []], $respuesta->json());//sin unidades grupales en esta localidad (US4.4)
+        ]], 'grupales' => [], 'centro' => null], $respuesta->json());//sin grupales en esta localidad (US4.4); la de prueba no tiene centro
     }
 
     //Con un descuento por estadía larga (#69), el precio total ya viene con el descuento, y los resultados se
@@ -126,7 +126,7 @@ final class BusquedaTest extends CasoDeIntegracion
     //Sin resultados: la lista vacía
     public function testSinResultadosDevuelveLaListaVacia(): void
     {
-        $this->assertSame(['unidades' => [], 'grupales' => []], $this->buscar($this->localidadNueva(), '+10 days', '+12 days')->json());
+        $this->assertSame(['unidades' => [], 'grupales' => [], 'centro' => null], $this->buscar($this->localidadNueva(), '+10 days', '+12 days')->json());
     }
 
     // ---------- cada condición ----------
@@ -255,6 +255,19 @@ final class BusquedaTest extends CasoDeIntegracion
         $this->assertSame([$cercaCara, $lejos], array_column($unidades, 'id'));
         $this->assertEqualsWithDelta(75, $unidades[0]['distancia_metros'], 15);
         $this->assertEqualsWithDelta(1424, $unidades[1]['distancia_metros'], 30);
+    }
+
+    //Con una localidad que tiene su centro cargado, la respuesta lo trae para centrar el mapa; sin localidad, null
+    public function testTraeElCentroDeLaLocalidadParaElMapa(): void
+    {
+        $localidadId = $this->localidadNueva();
+        $this->pdo()->prepare('UPDATE localidades SET latitud = -36.7228, longitud = -56.6772 WHERE id = ?')->execute([$localidadId]);
+
+        $conLocalidad = $this->buscar($localidadId, '+10 days', '+12 days')->json();
+        $sinLocalidad = $this->buscar(null, '+10 days', '+12 days')->json();
+
+        $this->assertSame(['latitud' => '-36.722800', 'longitud' => '-56.677200'], $conLocalidad['centro']);
+        $this->assertNull($sinLocalidad['centro']);
     }
 
     //Sin cercanía, la respuesta no trae distancias (y sigue igual que siempre)
