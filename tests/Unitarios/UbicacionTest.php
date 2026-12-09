@@ -32,11 +32,11 @@ final class UbicacionTest extends TestCase
         $this->assertSame(['latitud' => -36.9, 'longitud' => -56.7, 'radio_metros' => 5000], $conPunto);
     }
 
-    // Un punto a medias, fuera del mapa o con un radio fuera de 0,1 a 1000 km se rechaza.
+    // Un punto a medias, fuera del mapa o con un radio fuera de 0,1 a 10000 km se rechaza.
     public function test_RechazaUnaCercaniaInvalida(): void
     {
         // Arrange
-        $casos = [['-36.9', '', ''], ['abc', '-56.7', ''], ['95', '-56.7', ''], ['-36.9', '-56.7', '0'], ['-36.9', '-56.7', '1001'], ['-36.9', '-56.7', 'x']];
+        $casos = [['-36.9', '', ''], ['abc', '-56.7', ''], ['95', '-56.7', ''], ['-36.9', '-56.7', '0'], ['-36.9', '-56.7', '10001'], ['-36.9', '-56.7', 'x']];
         // Act
         $resultados = array_map(fn ($caso) => Ubicacion::validarCercania(...$caso), $casos);
         // Assert

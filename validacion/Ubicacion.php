@@ -10,9 +10,9 @@ final class Ubicacion
     public const CAMPOS = ['latitud', 'longitud', 'barrio', 'metros_playa', 'metros_centro'];
 
     // La búsqueda por cercanía: radio si no viene, y el más grande que se acepta. El mapa del listado busca en lo
-    // que se ve, así que con el mapa alejado el radio es grande (1000 km cubre la costa y buena parte del país)
+    // que se ve, así que con el mapa alejado el radio es grande (10000 km cubre todo el país y los países vecinos)
     public const RADIO_POR_DEFECTO_KM = 5;
-    public const RADIO_MAXIMO_KM = 1000;
+    public const RADIO_MAXIMO_KM = 10000;
     private const RADIO_TIERRA_METROS = 6371000;
 
     // Valida la ubicación que manda el propietario. Todo es opcional, pero latitud y longitud van juntas.
