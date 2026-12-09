@@ -164,10 +164,27 @@ final class CalendariosExternosTest extends CasoDeIntegracion
 
     // ---------- ayudas ----------
 
+    //Un enlace que no devuelve un iCal (una página web, un link mal copiado) se marca como error del enlace: lo arregla
+    //el propietario, así que el cron no lo cuenta como falla. Los bloqueos que ya había traído ese calendario siguen.
+    public function testUnEnlaceQueNoEsUnICalEsErrorDelEnlaceYNoBorraNada(): void
+    {
+        [$cliente, $unidadId] = $this->unidadDePropietario();
+        $calendarioId = $this->agregar($cliente, $unidadId, 'Booking', self::ICAL_AIRBNB);
+        $bien = $this->sincronizar($calendarioId, [['reserva', (new \DateTimeImmutable('+40 days'))->format('Ymd'), 'Reservado']]);
+
+        $mal = $this->sincronizar($calendarioId, [], 'Esa dirección no devuelve un calendario iCal');
+
+        $this->assertSame([null, false], [$bien['error'], $bien['error_del_enlace']]);
+        $this->assertNotNull($mal['error']);
+        $this->assertTrue($mal['error_del_enlace']);
+        $this->assertSame(1, $this->bloqueosDelCalendario($calendarioId));//la noche bloqueada sigue bloqueada
+    }
+
     //Sincroniza el calendario con un iCal armado acá (sin red): cada evento es [uid, noche Ymd, resumen] de una noche.
+    //Con $falla, la bajada falla con ese mensaje, como cuando el enlace no responde o no devuelve un iCal.
     //Corre en un proceso aparte con las variables de la base de prueba: en el proceso del test, Conexion apunta a la
     //base de desarrollo de quien los corre.
-    private function sincronizar(int $calendarioId, array $eventos): array
+    private function sincronizar(int $calendarioId, array $eventos, ?string $falla = null): array
     {
         $ical = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n";
         foreach ($eventos as [$uid, $noche, $resumen]) {
@@ -179,7 +196,8 @@ final class CalendariosExternosTest extends CasoDeIntegracion
         $codigo = 'require "vendor/autoload.php";'
             . '$c = App\Database\Conexion::obtener()->query("SELECT * FROM calendarios_externos WHERE id = ' . $calendarioId . '")->fetch();'
             . '$ical = stream_get_contents(STDIN);'
-            . 'echo json_encode(App\Validacion\SincronizacionDeCalendarios::uno($c, fn () => $ical));';
+            . ($falla === null ? '$bajar = fn () => $ical;' : '$bajar = fn () => throw new RuntimeException(' . var_export($falla, true) . ');')
+            . 'echo json_encode(App\Validacion\SincronizacionDeCalendarios::uno($c, $bajar));';
 
         $db = EntornoDePrueba::datosBase();
         $entorno = array_merge(getenv(), [
