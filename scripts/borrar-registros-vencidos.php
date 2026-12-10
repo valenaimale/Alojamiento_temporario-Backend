@@ -6,9 +6,11 @@
 //
 //    php scripts/borrar-registros-vencidos.php
 //
-//También borra los eventos de más de un año (App\Log\Evento::DIAS_QUE_SE_GUARDAN).
+//También borra los eventos de más de un año (App\Log\Evento::DIAS_QUE_SE_GUARDAN) y las notificaciones viejas
+//(las leídas de más de 90 días y todas las de más de un año: App\Validacion\Notificaciones).
 //Es seguro de repetir: cada DELETE solo toca los vencidos.
 
+use App\Validacion\Notificaciones;
 use App\Log\Evento;
 use App\Log\Log;
 use App\Validacion\RegistroPendiente;
@@ -25,6 +27,8 @@ try {
     echo "Registros pendientes vencidos borrados: $cantidad.\n";
     $eventos = Evento::borrarViejos();
     echo "Eventos de más de un año borrados: $eventos.\n";
+    $notificaciones = Notificaciones::borrarViejas();
+    echo "Notificaciones viejas borradas: $notificaciones.\n";
 } catch (\Throwable $e) {
     Log::error('No se pudieron borrar los registros pendientes vencidos', $e);
     exit(1);

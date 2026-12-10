@@ -50,6 +50,8 @@ Evento::registrar('reserva.cancelada', ['reserva_id' => 47, 'usuario_id' => 12],
 
 La lista con los textos está en `Evento::TIPOS`.
 
+De cada evento salen también las notificaciones de la campanita: ver [notificaciones.md](notificaciones.md). La tarea diaria de recordatorios del saldo anota `reserva.recordatorio_saldo` (Sistema) por cada recordatorio que manda.
+
 ## `GET /backoffice/actividad`
 
 Solo el rol `backoffice` (sin sesión 401, otro rol 403). Todos los parámetros son opcionales:
