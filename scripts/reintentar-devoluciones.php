@@ -15,6 +15,7 @@
 //  - un candado de MySQL (GET_LOCK) impide que corran dos copias del script al mismo tiempo;
 //  - igual, el contrato no deja devolver más ETH del que entró para esa reserva.
 
+use App\Log\Evento;
 use App\Database\Conexion;
 use App\Log\Log;
 use App\Validacion\Firmadores;
@@ -52,6 +53,7 @@ foreach ($enCamino->fetchAll() as $pago) {
     }
     if ($estado === true) {
         $pdo->prepare("UPDATE pagos SET estado = 'confirmado', confirmado_en = ? WHERE id = ?")->execute([VencimientoReserva::ahora(), $pago['id']]);
+        Evento::registrar('devolucion.confirmada', ['reserva_id' => (int) $pago['reserva_id']], ['tx_hash' => $pago['tx_hash']]);
         echo "Reserva {$pago['reserva_id']}: la devolución {$pago['tx_hash']} se confirmó.\n";
     } elseif ($estado === false) {
         $pdo->prepare('UPDATE pagos SET tx_hash = NULL WHERE id = ?')->execute([$pago['id']]);
@@ -83,6 +85,8 @@ foreach ($pendientes as $pago) {
             strtolower($envio->txHash), $envio->confirmada ? 'confirmado' : 'pendiente',
             $envio->confirmada ? VencimientoReserva::ahora() : null, $pago['id'],
         ]);
+        Evento::registrar($envio->confirmada ? 'devolucion.confirmada' : 'devolucion.enviada', ['reserva_id' => (int) $pago['reserva_id']],
+            ['monto_pesos' => $pago['monto_pesos'], 'tx_hash' => strtolower($envio->txHash), 'reintento' => true]);
         echo "Reserva {$pago['reserva_id']}: devolución de \${$pago['monto_pesos']} mandada ({$envio->txHash}).\n";
     } catch (\Throwable $e) {
         $fallidas++;

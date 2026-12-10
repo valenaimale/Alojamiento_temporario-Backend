@@ -2,6 +2,7 @@
 
 namespace App\Validacion;
 
+use App\Log\Evento;
 use App\Database\Conexion;
 use App\Log\Log;
 
@@ -261,9 +262,13 @@ class PagoDeLiquidacion
     //La liquidación de la reserva queda pagada, con la fecha (en UTC, como el resto del back)
     private static function marcarPagada(int $reservaId): void
     {
-        Conexion::obtener()->prepare(
+        $consulta = Conexion::obtener()->prepare(
             "UPDATE liquidaciones SET estado = 'pagada', liquidada_en = ? WHERE reserva_id = ? AND estado = 'pendiente'"
-        )->execute([VencimientoReserva::ahora(), $reservaId]);
+        );
+        $consulta->execute([VencimientoReserva::ahora(), $reservaId]);
+        if ($consulta->rowCount() > 0) {//si ya estaba pagada, no se anota dos veces
+            Evento::registrar('liquidacion.pagada', ['reserva_id' => $reservaId]);
+        }
     }
 
     //Un resultado de pagar()

@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Log\Evento;
 use App\Request\Request;
 use App\Request\Respuesta;
 use App\Log\Log;
@@ -90,10 +91,12 @@ class OAuthController{
             }
 
             if(!$this->estaActivo($usuarioId)){//la cuenta existe pero un administrador la deshabilito
+                Evento::registrar('cuenta.inicio_sesion_fallido', ['usuario_id' => $usuarioId], ['con' => 'google', 'motivo' => 'cuenta deshabilitada']);
                 return $this->volverAlLogin('deshabilitada');
             }
 
             SesionUsuario::iniciar($usuarioId);//arma la sesión y regenera el ID, igual que el login con contraseña
+            Evento::registrar('cuenta.inicio_sesion', ['usuario_id' => $usuarioId], ['con' => 'google']);
             $this->redirigir(Config::obtener('app.url_front') . '/vistas/sesion/oauth-retorno.html');
         } catch (\Throwable $e) {
             Log::error('Falló el inicio de sesión con Google', $e);//el error real queda en el log del servidor
@@ -191,6 +194,7 @@ class OAuthController{
             $consulta->execute([$nombre, $mail]);
             $usuarioId = (int) $pdo->lastInsertId();
             $this->guardarIdentidad($usuarioId, $sub);
+            Evento::registrar('cuenta.creada', ['usuario_id' => $usuarioId], ['rol' => 'huesped', 'con' => 'google']);
             $pdo->commit();
         } catch (\Throwable $e) {
             $pdo->rollBack();

@@ -2,6 +2,7 @@
 
 namespace App\Validacion;
 
+use App\Log\Evento;
 use App\Database\Conexion;
 
 //Verificar el mail ANTES de crear la cuenta (tabla registros_pendientes, ver su migración).
@@ -102,6 +103,7 @@ class RegistroPendiente
                  VALUES (?, ?, ?, ?, ?, NOW())'
             )->execute([$pendiente['nombre'], $pendiente['mail'], $pendiente['dni'], $pendiente['contrasenia'], $pendiente['rol']]);
             $usuarioId = (int) $pdo->lastInsertId();
+            Evento::registrar('cuenta.creada', ['usuario_id' => $usuarioId], ['rol' => $pendiente['rol'], 'con' => 'mail']);
             if ($fiscales !== null) {
                 DatosFiscales::guardar($pendiente['rol'], $usuarioId, $fiscales);//en la misma transacción
             }

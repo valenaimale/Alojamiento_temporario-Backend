@@ -2,6 +2,7 @@
 
 namespace App\Validacion;
 
+use App\Log\Evento;
 use App\Database\Conexion;
 use App\Log\Log;
 use App\Mail\CambioDeFechasMail;
@@ -428,6 +429,11 @@ class CambioDeFechas
         if ($c['fecha_cobro'] !== $c['fecha_cobro_nueva']) {
             $pdo->prepare('DELETE FROM recordatorios_saldo WHERE reserva_id = ?')->execute([$c['reserva_id']]);
         }
+        Evento::registrar('reserva.fechas_cambiadas', ['reserva_id' => (int) $c['reserva_id']], [
+            'antes' => $c['ingreso_anterior'] . ' al ' . $c['egreso_anterior'],
+            'ahora' => $c['ingreso_nuevo'] . ' al ' . $c['egreso_nuevo'],
+            'importe_total' => $c['importe_nuevo'], 'cambio_id' => $cambioId,
+        ]);
     }
 
     //Valida el pedido. Devuelve ['reserva_id' => n, 'ingreso' => fecha, 'egreso' => fecha] o un error.

@@ -2,6 +2,7 @@
 
 namespace App\Validacion;
 
+use App\Log\Evento;
 use App\Database\Conexion;
 
 //Guarda una reserva nueva, pendiente de la seña. La usan la reserva común (ReservasController::crear) y cada unidad
@@ -46,6 +47,11 @@ class NuevaReserva
             $expiraEn,
             $ahora,
         ]);
-        return (int) $pdo->lastInsertId();
+        $reservaId = (int) $pdo->lastInsertId();
+        Evento::registrar('reserva.creada', ['usuario_id' => $huespedId, 'reserva_id' => $reservaId, 'unidad_id' => (int) $unidad['id']], [
+            'ingreso' => $ingreso->format('Y-m-d'), 'egreso' => $egreso->format('Y-m-d'),
+            'importe_total' => $estadia['precio_total'], 'sena' => $sena, 'grupo_id' => $grupoId,
+        ]);
+        return $reservaId;
     }
 }

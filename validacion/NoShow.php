@@ -2,6 +2,7 @@
 
 namespace App\Validacion;
 
+use App\Log\Evento;
 use App\Database\Conexion;
 use App\Log\Log;
 use App\Mail\NoShowMail;
@@ -35,6 +36,7 @@ class NoShow
                 continue;//otro proceso la marcó, o alguien registró el ingreso entre la consulta y el UPDATE
             }
             $marcadas[] = $reserva;
+            Evento::registrar('reserva.no_show', ['reserva_id' => (int) $reserva['id']]);
             if (!$avisar) {
                 continue;
             }

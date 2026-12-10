@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Log\Evento;
 use App\Request\Request;
 use App\Request\Respuesta;
 use App\Database\Conexion;
@@ -26,15 +27,20 @@ class InicioSesionController{
         //contrasenia NULL = cuenta creada solo con Google: no puede entrar con contraseña.
         //Mismo mensaje en todos los casos, para no revelar qué mails tienen cuenta.
         if(!$fila || $fila['contrasenia'] === null || !password_verify($contrasenia, $fila['contrasenia'])){
+            //si el mail no tiene cuenta, el evento queda sin usuario (el mail escrito no se guarda)
+            Evento::registrar('cuenta.inicio_sesion_fallido', $fila ? ['usuario_id' => (int) $fila['id']] : [],
+                ['motivo' => $fila ? 'contraseña incorrecta' : 'mail sin cuenta']);
             return Respuesta::error('Mail o contraseña incorrectos', 401);
         }
         if(!$fila['activo']){//la cuenta existe pero un administrador la deshabilito
+            Evento::registrar('cuenta.inicio_sesion_fallido', ['usuario_id' => (int) $fila['id']], ['motivo' => 'cuenta deshabilitada']);
             return Respuesta::error('Tu cuenta está deshabilitada', 403);
         }
         //SesionUsuario arma $_SESSION['usuario'] (id, nombre, mail, dni, rol, mail_verificado) y regenera el ID de sesión
         // Capturar la versión de la misma lectura que verificó la contraseña evita que un
         // login simultáneo a un reset conserve acceso con la contraseña anterior.
         $usuario = SesionUsuario::iniciar((int) $fila['id'], (int) $fila['version_sesion']);
+        Evento::registrar('cuenta.inicio_sesion', ['usuario_id' => (int) $fila['id']], ['con' => 'contraseña']);
         return $this->respuestaInicioSesion('Sesión iniciada', $usuario);
     }
     //POST /cerrar-sesion: cierra la sesión del usuario

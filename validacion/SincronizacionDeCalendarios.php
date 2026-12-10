@@ -2,6 +2,7 @@
 
 namespace App\Validacion;
 
+use App\Log\Evento;
 use App\Database\Conexion;
 use App\Log\Log;
 use App\Repository\UnidadRepository;
@@ -71,6 +72,12 @@ class SincronizacionDeCalendarios
         }
 
         $aplicado = self::aplicar($calendario, $eventos);
+        if ($aplicado['bloqueadas'] > 0 || $aplicado['liberadas'] > 0 || $aplicado['conflictos'] !== []) {
+            Evento::registrar('calendario.sincronizado', ['unidad_id' => (int) $calendario['unidad_id']], [
+                'calendario' => $calendario['nombre'], 'bloqueadas' => $aplicado['bloqueadas'],
+                'liberadas' => $aplicado['liberadas'], 'conflictos' => count($aplicado['conflictos']),
+            ]);
+        }
         return $aplicado + $resultado;
     }
 

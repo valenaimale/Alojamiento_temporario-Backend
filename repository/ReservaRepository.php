@@ -2,6 +2,7 @@
 
 namespace App\Repository;
 
+use App\Log\Evento;
 use App\Database\Conexion;
 use App\Models\Reserva;
 use App\Validacion\VencimientoReserva;
@@ -121,7 +122,11 @@ class ReservaRepository
     //Vence la seña de una reserva pendiente: las fechas quedan libres de nuevo.
     public static function marcarExpirada(int $id): void
     {
-        Conexion::obtener()->prepare("UPDATE reservas SET estado = 'expirada' WHERE id = ? AND estado = 'pendiente'")->execute([$id]);
+        $consulta = Conexion::obtener()->prepare("UPDATE reservas SET estado = 'expirada' WHERE id = ? AND estado = 'pendiente'");
+        $consulta->execute([$id]);
+        if ($consulta->rowCount() > 0) {
+            Evento::registrar('reserva.expirada', ['reserva_id' => $id]);
+        }
     }
 
     //Confirma la reserva: se pagó la seña.
