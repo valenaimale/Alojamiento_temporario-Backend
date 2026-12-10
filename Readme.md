@@ -355,6 +355,8 @@ Las funcionalidades que salieron de la devolución del profesor se documentan en
 | [`docs/api/reserva-grupal.md`](docs/api/reserva-grupal.md) | Reserva grupal (US4.4 y US8.5): reservar varias unidades, pagar la seña y el saldo juntos (`pagarSenaGrupal` y `pagarSaldoGrupal`) y cancelar cada una por separado. |
 | [`docs/api/actividad.md`](docs/api/actividad.md) | Registro de eventos del negocio (quién hizo qué y cuándo) y la pantalla Actividad del backoffice: tipos de evento, filtros y diferencia con los logs técnicos. |
 | [`docs/api/notificaciones.md`](docs/api/notificaciones.md) | Notificaciones en la app (la campanita): a quién le llega cada aviso, las rutas y por qué el front pregunta cada minuto. |
+| [`docs/observabilidad.md`](docs/observabilidad.md) | **Observabilidad y monitoreo:** health check, monitor externo, logs con `request_id`, las corridas de los crons y la pantalla Estado del sistema del backoffice; qué mirar cuando algo falla. |
+| [`docs/backups.md`](docs/backups.md) | **Backups y restore:** el backup propio cada hora (cifrado y probado), cómo restaurarlo desde GitHub Actions sin pisar producción y qué hacer ante un desastre. |
 | [`docs/api/liquidaciones.md`](docs/api/liquidaciones.md) | Liquidaciones del propietario y comisiones del administrador, con su comprobante sin valor fiscal (RF-09, RF-13, RF-19). |
 | [`docs/api/estadisticas.md`](docs/api/estadisticas.md) | Estadísticas de una unidad por fechas o por temporada: ocupación, tarifa promedio, estadía promedio, cancelaciones por tramo y huéspedes recurrentes (RF-12). |
 

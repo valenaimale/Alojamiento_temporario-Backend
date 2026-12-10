@@ -40,7 +40,7 @@ class EstadoController
     //El commit que está corriendo, para comprobar qué versión se desplegó.
     //version.txt lo escribe el pipeline de GitHub Actions justo antes de desplegar (no está en el repo).
     //Si no existe, se usa RAILWAY_GIT_COMMIT_SHA (despliegue desde Railway) o 'local' (en la máquina de cada uno).
-    private static function version(): string
+    public static function version(): string
     {
         $archivo = __DIR__ . '/../version.txt';
         $commit = is_file($archivo) ? trim((string) file_get_contents($archivo)) : (getenv('RAILWAY_GIT_COMMIT_SHA') ?: 'local');

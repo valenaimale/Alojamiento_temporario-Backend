@@ -99,6 +99,7 @@ class Router {
         $this->register('GET@/backoffice/usuario', 'BackofficeController@detalle');
         $this->register('POST@/backoffice/usuario/estado', 'BackofficeController@cambiarEstado');
         $this->register('GET@/backoffice/liquidaciones', 'LiquidacionesController@todas');
+        $this->register('GET@/backoffice/estado-sistema', 'EstadoSistemaController@estado');//observabilidad: API, base, crons y pendientes
         $this->register('GET@/backoffice/actividad', 'ActividadController@listar');//el registro de eventos (pantalla Actividad)
         //la campanita: las notificaciones del usuario logueado (cualquier rol)
         $this->register('GET@/notificaciones', 'NotificacionesController@listar');

@@ -1,0 +1,52 @@
+# Monitor de disponibilidad: desde afuera de Railway (los servidores de GitHub), cada 15 minutos le pregunta a la API
+# desplegada si está viva (GET /estado: el back y la base responden). Si no responde bien dos veces seguidas, la
+# ejecución falla y GitHub avisa por mail. El historial (Actions → Monitor de disponibilidad) muestra cuándo estuvo
+# caída y cuánto tardó cada respuesta. Ver docs/observabilidad.md.
+#
+# La URL sale de la variable del repo URL_ESTADO (Settings → Secrets and variables → Actions → Variables); si no está,
+# se usa la del back en Railway.
+name: Monitor de disponibilidad
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'  # GitHub puede demorar unos minutos las ejecuciones programadas
+  workflow_dispatch:        # "Run workflow": revisarlo en el momento
+
+permissions:
+  contents: read
+
+jobs:
+  estado:
+    name: ¿La API responde?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      URL_ESTADO: ${{ vars.URL_ESTADO || 'https://alojamientotemporario-backend-production.up.railway.app/estado' }}
+    steps:
+      - name: Preguntarle a /estado (con un reintento)
+        run: |
+          # Un intento: guarda la respuesta, el código HTTP y cuánto tardó; true si respondió 200 con "estado":"ok"
+          intentar() {
+            curl -sS --max-time 20 -o respuesta.json -w '%{http_code} %{time_total}' "$URL_ESTADO" > medida.txt 2> error.txt || true
+            read -r codigo segundos < medida.txt || true
+            [ "${codigo:-000}" = "200" ] && grep -q '"estado":"ok"' respuesta.json
+          }
+          if intentar || { sleep 30; intentar; }; then
+            resultado="✅ Responde"
+          else
+            resultado="❌ No responde bien"
+          fi
+          {
+            echo "## Monitor de disponibilidad"
+            echo
+            echo "| URL | Resultado | HTTP | Tiempo |"
+            echo "|---|---|---|---|"
+            echo "| $URL_ESTADO | $resultado | ${codigo:-sin respuesta} | ${segundos:-–} s |"
+            echo
+            echo '```'
+            cat respuesta.json 2>/dev/null || cat error.txt
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$resultado (HTTP ${codigo:-sin respuesta}, ${segundos:-–} s)"
+          [ "$resultado" = "✅ Responde" ]

@@ -9,12 +9,17 @@
 //Cada tarea es un script de esta carpeta y corre en su propio proceso, en orden: si una falla, las otras corren igual.
 //Todas son seguras de repetir (cada una tiene su candado o su índice único), así que una corrida de más no duplica nada.
 //Termina con código 1 si alguna falló, para que Railway lo marque.
+//Cada corrida queda anotada en la base (App\Validacion\CorridaDeTareas): el backoffice la ve en "Estado del sistema".
 //La carpeta scripts/ está fuera de index/, así que el servidor web no la expone.
+
+use App\Validacion\CorridaDeTareas;
 
 //por si alguien lo deja dentro de la carpeta pública por error: desde el navegador no corre
 if (php_sapi_name() !== 'cli') {
     exit(1);
 }
+
+require __DIR__ . '/../vendor/autoload.php';
 
 //Qué corre cada grupo, en orden: [script, argumentos]
 const TAREAS = [
@@ -39,16 +44,7 @@ if (!isset(TAREAS[$grupo])) {
     exit(2);
 }
 
-$fallaron = [];
-foreach (TAREAS[$grupo] as [$script, $argumentos]) {
-    echo '[' . gmdate('Y-m-d H:i:s') . " UTC] $script\n";
-    $comando = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . "/$script")
-        . implode('', array_map(fn ($a) => ' ' . escapeshellarg($a), $argumentos));
-    passthru($comando, $codigo);//la salida del script va directo a los logs de Railway
-    if ($codigo !== 0) {
-        $fallaron[] = "$script (código $codigo)";
-    }
-}
+$fallaron = CorridaDeTareas::correr($grupo, TAREAS[$grupo], __DIR__);
 
 echo $fallaron === [] ? "Listo: $grupo sin errores.\n" : 'Fallaron: ' . implode(', ', $fallaron) . "\n";
 exit($fallaron === [] ? 0 : 1);
