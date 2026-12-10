@@ -2,6 +2,7 @@
 
 namespace App\Log;
 
+use App\Validacion\Notificaciones;
 use App\Database\Conexion;
 
 //Registro de eventos del negocio: quién hizo qué y cuándo (una reserva creada, una seña pagada, una cancelación
@@ -15,6 +16,9 @@ use App\Database\Conexion;
 //petición sin sesión (un inicio de sesión fallido).
 //
 //Nunca se guardan contraseñas, tokens, claves ni el DNI: en el detalle van solo datos chicos (montos, fechas, motivo).
+//
+//De cada evento salen también las notificaciones de la campanita (App\Validacion\Notificaciones): a quién le
+//interesa y qué decirle. Se escriben en la misma transacción que el evento.
 class Evento
 {
     //Los tipos de evento y cómo se leen en la pantalla. Si se agrega uno, va acá (el filtro de la pantalla sale de esta lista).
@@ -34,6 +38,7 @@ class Evento
         'reserva.cancelada'                   => 'Reserva cancelada',
         'reserva.cancelada_por_saldo_vencido' => 'Cancelada por saldo vencido',
         'reserva.no_show'                     => 'El huésped no se presentó',
+        'reserva.recordatorio_saldo'          => 'Recordatorio para pagar el saldo',
         'devolucion.enviada'                  => 'Devolución enviada',
         'devolucion.demorada'                 => 'Devolución demorada (se reintenta sola)',
         'devolucion.confirmada'               => 'Devolución confirmada',
@@ -50,9 +55,12 @@ class Evento
     //Anota un evento. $sobre: a qué se refiere ('usuario_id', 'reserva_id', 'unidad_id', todos opcionales);
     //$detalle: datos chicos para mostrar (montos, fechas, motivo).
     //Si hay una transacción abierta, se escribe dentro de ella: si la operación se vuelve atrás, el evento también.
+    //Después anota las notificaciones que salen de este evento (Notificaciones::porEvento).
     //Nunca lanza excepciones: si no se puede anotar, queda un aviso en los logs y la operación del usuario sigue.
     public static function registrar(string $tipo, array $sobre = [], array $detalle = []): void
     {
+        $eventoId = null;
+        $actorId = null;
         try {
             if (!isset(self::TIPOS[$tipo])) {//se anota igual, para no perderlo, pero avisa que falta en la lista
                 Log::warning("Tipo de evento sin texto en Evento::TIPOS: $tipo");
@@ -72,8 +80,15 @@ class Evento
                 $detalle === [] ? null : json_encode($detalle, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 PHP_SAPI === 'cli' ? null : Log::idPeticion(),//un cron no tiene petición
             ]);
+            $eventoId = (int) Conexion::obtener()->lastInsertId();
         } catch (\Throwable $e) {
             Log::warning("No se pudo registrar el evento $tipo", $e, $sobre);
+        }
+        //aparte: si fallan las notificaciones, el evento queda igual
+        try {
+            Notificaciones::porEvento($tipo, $sobre, $detalle, $actorId, $eventoId);
+        } catch (\Throwable $e) {
+            Log::warning("No se pudieron anotar las notificaciones del evento $tipo", $e, $sobre);
         }
     }
 

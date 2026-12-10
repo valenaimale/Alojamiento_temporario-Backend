@@ -16,6 +16,7 @@
 //y la base no deja anotar dos veces el mismo (índice único de reserva_id y número).
 //La carpeta scripts/ está fuera de index/, así que el servidor web no la expone.
 
+use App\Log\Evento;
 use App\Mail\RecordatorioSaldo;
 use App\Validacion\CobroDelSaldo;
 
@@ -63,6 +64,10 @@ foreach ($pendientes as $recordatorio) {
         CobroDelSaldo::anotar($otra, $recordatorio['numero']);
     }
     RecordatorioSaldo::enviar($recordatorio);
+    //el evento deja también la notificación en la campanita del huésped
+    Evento::registrar('reserva.recordatorio_saldo', ['reserva_id' => $recordatorio['reserva_id'], 'usuario_id' => $recordatorio['huesped']['id']], [
+        'debe' => $recordatorio['debe'], 'limite' => $recordatorio['limite'], 'numero' => $recordatorio['numero'],
+    ]);
     $enviados++;
     echo "  [enviado]    $detalle\n";
 }

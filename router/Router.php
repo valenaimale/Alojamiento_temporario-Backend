@@ -100,6 +100,10 @@ class Router {
         $this->register('POST@/backoffice/usuario/estado', 'BackofficeController@cambiarEstado');
         $this->register('GET@/backoffice/liquidaciones', 'LiquidacionesController@todas');
         $this->register('GET@/backoffice/actividad', 'ActividadController@listar');//el registro de eventos (pantalla Actividad)
+        //la campanita: las notificaciones del usuario logueado (cualquier rol)
+        $this->register('GET@/notificaciones', 'NotificacionesController@listar');
+        $this->register('GET@/notificaciones/sin-leer', 'NotificacionesController@contarSinLeer');
+        $this->register('POST@/notificaciones/leer', 'NotificacionesController@leer');
         // ---------- fin Tarea 2 ----------
 
         // ---------- Tarea 3: sesiones escalables ----------
