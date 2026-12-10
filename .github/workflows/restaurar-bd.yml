@@ -1,0 +1,123 @@
+# Restaurar un backup de la base, desde GitHub Actions (sin la PC de nadie): Actions → Restaurar un backup → Run workflow.
+#
+#   1. Baja el backup elegido (el artifact de una ejecución de "Backup de la base"; si no se elige, el último que salió bien).
+#   2. Lo descifra con BACKUP_CLAVE y lo carga en una base NUEVA del mismo servidor de Aiven (por defecto
+#      alojamiento_restaurada), con scripts/backup/restaurar-backup.sh.
+#   3. Compara las filas de cada tabla con las del backup y deja la tabla en el resumen de la ejecución.
+#
+# NUNCA restaura sobre producción: se niega si el destino es la base de producción (DB_NAME), si el nombre no empieza
+# con "alojamiento_restaurada" o si la base ya tiene tablas (salvo que se pida reemplazar una restaurada anterior).
+# Ante un desastre, se restaura acá y después se apunta Railway a la base restaurada cambiando DB_NAME
+# (docs/backups.md, "Ante un desastre"): producción nunca se pisa.
+name: Restaurar un backup
+
+on:
+  workflow_dispatch:
+    inputs:
+      ejecucion:
+        description: 'Número de la ejecución del backup a restaurar (vacío: el último que salió bien)'
+        required: false
+        default: ''
+      base_destino:
+        description: 'Base nueva donde restaurar (tiene que empezar con alojamiento_restaurada)'
+        required: true
+        default: 'alojamiento_restaurada'
+      reemplazar:
+        description: 'Si la base de destino ya existe (de una restauración anterior), borrarla y volver a crearla'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read  # leer los scripts
+  actions: read   # bajar el artifact de otra ejecución
+
+# Nunca dos restauraciones a la vez
+concurrency:
+  group: restaurar-bd
+  cancel-in-progress: false
+
+jobs:
+  restaurar:
+    name: Restaurar en una base nueva
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Bajar los scripts
+        uses: actions/checkout@v4
+
+      - name: Revisar el destino (nunca producción)
+        env:
+          DESTINO: ${{ inputs.base_destino }}
+          PRODUCCION: ${{ secrets.DB_NAME }}
+        run: |
+          [[ "$DESTINO" =~ ^alojamiento_restaurada[A-Za-z0-9_]*$ ]] || { echo "::error::El destino tiene que empezar con alojamiento_restaurada (solo letras, números y _)"; exit 1; }
+          [ "$DESTINO" != "$PRODUCCION" ] || { echo "::error::El destino no puede ser la base de producción"; exit 1; }
+          echo "Destino: $DESTINO (producción no se toca)"
+
+      - name: Elegir el backup
+        id: backup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PEDIDA: ${{ inputs.ejecucion }}
+        run: |
+          if [ -n "$PEDIDA" ]; then
+            [[ "$PEDIDA" =~ ^[0-9]+$ ]] || { echo "::error::La ejecución tiene que ser un número"; exit 1; }
+            ejecucion="$PEDIDA"
+          else
+            ejecucion="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow backup-bd.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+            [ -n "$ejecucion" ] || { echo "::error::No hay ningún backup que haya salido bien"; exit 1; }
+          fi
+          echo "ejecucion=$ejecucion" >> "$GITHUB_OUTPUT"
+          echo "Backup de la ejecución $ejecucion"
+
+      - name: Bajar el backup
+        uses: actions/download-artifact@v4
+        with:
+          name: backup-${{ steps.backup.outputs.ejecucion }}
+          path: backup
+          run-id: ${{ steps.backup.outputs.ejecucion }}
+          github-token: ${{ github.token }}
+
+      - name: Borrar la restauración anterior (si se pidió)
+        if: ${{ inputs.reemplazar }}
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASS: ${{ secrets.DB_PASS }}
+          DESTINO: ${{ inputs.base_destino }}
+        run: |
+          source scripts/backup/comun.sh
+          opciones="$(crear_opciones "$DB_HOST" "$DB_PORT" "$DB_USER" "$DB_PASS" certificados/aiven-ca.pem)"
+          trap 'rm -f "$opciones"' EXIT
+          # el destino ya se revisó arriba: empieza con alojamiento_restaurada y no es producción
+          mysql --defaults-extra-file="$opciones" -e "DROP DATABASE IF EXISTS \`$DESTINO\`"
+          echo "Base $DESTINO borrada para volver a restaurar"
+
+      - name: Restaurar
+        env:
+          DESTINO_HOST: ${{ secrets.DB_HOST }}
+          DESTINO_PORT: ${{ secrets.DB_PORT }}
+          DESTINO_USER: ${{ secrets.DB_USER }}
+          DESTINO_PASS: ${{ secrets.DB_PASS }}
+          DESTINO_SSL_CA: certificados/aiven-ca.pem
+          BACKUP_CLAVE: ${{ secrets.BACKUP_CLAVE }}
+          DESTINO: ${{ inputs.base_destino }}
+          EJECUCION: ${{ steps.backup.outputs.ejecucion }}
+        run: |
+          set -o pipefail  # si la restauración falla, el paso falla (aunque pase por tee)
+          inicio=$(date +%s)
+          bash scripts/backup/restaurar-backup.sh backup/*.sql.gz.gpg "$DESTINO" backup/*.filas.tsv | tee restore.txt
+          segundos=$(( $(date +%s) - inicio ))
+          # el resultado queda en el resumen de la ejecución: es la evidencia de la restauración
+          {
+            echo "## Restauración de un backup"
+            echo
+            echo "- Backup: \`$(basename backup/*.sql.gz.gpg)\` (ejecución [$EJECUCION]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$EJECUCION) de *Backup de la base*)"
+            echo "- Restaurado en la base \`$DESTINO\` de Aiven, en $segundos segundos (producción no se tocó)"
+            echo
+            echo '```'
+            cat restore.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

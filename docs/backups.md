@@ -2,6 +2,8 @@
 
 **En resumen:** la base de producción tiene **dos backups independientes**: el automático diario de Aiven y uno propio **cada hora**, cifrado, que se guarda 30 días en GitHub. El backup propio **se restaura de prueba cada vez que se hace**: se sabe que sirve, no se supone. El código del back y del front está en GitHub, y Railway y Vercel guardan los despliegues anteriores para volver atrás con un clic.
 
+**Restaurar desde el entorno desplegado** (sin la PC de nadie): GitHub → **Actions → Restaurar un backup → Run workflow** carga el último backup en una base nueva de Aiven y deja la comparación de filas en el resumen. Nunca pisa producción.
+
 ## Qué se respalda y dónde
 
 | Qué | Backup | Dónde queda | Cuánto tiempo | Cómo se recupera |
@@ -50,6 +52,37 @@ El certificado de Aiven (`certificados/aiven-ca.pem`) ya está en el repo: la co
 
 ## Cómo se restaura
 
+Hay dos formas: **desde GitHub Actions** (la recomendada: no hace falta instalar nada ni tener la clave en la PC) o **desde la PC**, con el mismo script.
+
+### Desde GitHub Actions (el entorno desplegado)
+
+Lo hace el workflow [`.github/workflows/restaurar-bd.yml`](../.github/workflows/restaurar-bd.yml):
+
+1. GitHub → **Actions → Restaurar un backup → Run workflow**.
+2. Completar (o dejar como está):
+
+   | Campo | Qué va | Por defecto |
+   |---|---|---|
+   | Número de la ejecución del backup | El de una ejecución de "Backup de la base" (está en su URL: `/actions/runs/<número>`) | Vacío: el último backup que salió bien |
+   | Base nueva donde restaurar | Tiene que empezar con `alojamiento_restaurada` | `alojamiento_restaurada` |
+   | Reemplazar | Si esa base ya existe de una restauración anterior, la borra y la vuelve a crear | No |
+
+3. El workflow baja el backup, lo descifra con `BACKUP_CLAVE`, lo carga en esa base **del mismo servidor de Aiven** y compara las filas. En el **resumen de la ejecución** quedan: qué backup se usó, en qué base, cuánto tardó y la tabla de filas (backup vs. restaurada).
+
+**Protecciones, para no pisar producción nunca:**
+
+| Si… | El workflow… |
+|---|---|
+| El destino es la base de producción (`DB_NAME`) | Se niega |
+| El nombre no empieza con `alojamiento_restaurada` | Se niega |
+| La base de destino ya tiene tablas y no se marcó "Reemplazar" | Se niega (lo controla `restaurar-backup.sh`) |
+| Se marcó "Reemplazar" | Solo puede borrar una base `alojamiento_restaurada…`, nunca producción |
+| Alguien lo corre dos veces a la vez | La segunda espera a que termine la primera |
+
+Usa los mismos secrets que el backup (`DB_*` y `BACKUP_CLAVE`). El usuario de Aiven (`avnadmin`) tiene que poder crear y borrar bases; el de Aiven por defecto puede.
+
+> Después de una prueba, borrar la base restaurada (en Aiven, o volviendo a correr el workflow con otra base y "Reemplazar"): ocupa lugar en el plan gratuito.
+
 El script [`scripts/backup/restaurar-backup.sh`](../scripts/backup/restaurar-backup.sh) descifra el backup, lo carga en una base y compara las filas. **Solo restaura sobre una base vacía**: si la base de destino ya tiene tablas, se niega. Así no se puede pisar producción por error.
 
 ### Probarlo en la PC (Git Bash)
@@ -66,6 +99,15 @@ El script [`scripts/backup/restaurar-backup.sh`](../scripts/backup/restaurar-bac
 
 ### Ante un desastre (se perdió la base de producción)
 
+**Con GitHub Actions** (lo más rápido):
+
+1. **Actions → Restaurar un backup → Run workflow**, con la base `alojamiento_restaurada` (o `alojamiento_restaurada_<fecha>`).
+2. Revisar en el resumen que estén todas las tablas con sus filas.
+3. En Railway, cambiar `DB_NAME` por esa base en el back y en los dos crons. Railway vuelve a desplegar solo.
+4. Verificar `https://<back>/estado` → `"base_de_datos": "ok"`, y la pantalla **Estado del sistema** del backoffice.
+
+**Desde la PC** (si GitHub no está disponible):
+
 1. Crear una base **vacía** en Aiven (o un servicio nuevo).
 2. Restaurar el último backup ahí, con las variables `DESTINO_HOST`, `DESTINO_PORT`, `DESTINO_USER`, `DESTINO_PASS` y `DESTINO_SSL_CA=certificados/aiven-ca.pem`:
 
@@ -81,6 +123,7 @@ Se pierde lo que pasó entre el último backup y el desastre (como mucho, una ho
 
 ## Cómo se verifica
 
+- **En la app:** la pantalla **Estado del sistema** del backoffice muestra las últimas ejecuciones del backup, de la restauración y del monitor ([observabilidad.md](observabilidad.md)).
 - **Cada hora:** la ejecución del workflow en verde = el backup se hizo **y** se restauró bien. Si falla, GitHub avisa por mail (a quien agregó el workflow) y la ejecución queda en rojo en **Actions**.
 - En el resumen de cada ejecución está la tabla de filas (backup vs. restaurada), como evidencia.
 
