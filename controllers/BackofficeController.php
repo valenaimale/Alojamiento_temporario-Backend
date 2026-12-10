@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Log\Evento;
 use App\Request\Request;
 use App\Request\Respuesta;
 use App\Autorizacion\Autorizacion;
@@ -126,6 +127,7 @@ class BackofficeController{
 
         $consulta = Conexion::obtener()->prepare('UPDATE usuarios SET activo = ? WHERE id = ?');
         $consulta->execute([$activo ? 1 : 0, $id]);
+        Evento::registrar($activo ? 'cuenta.reactivada' : 'cuenta.deshabilitada', ['usuario_id' => $id]);
 
         //se devuelve el usuario ya actualizado, así el front muestra el estado nuevo sin pedirlo de nuevo
         return $this->respuesta([

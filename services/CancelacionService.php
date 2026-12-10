@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Log\Evento;
 use App\Database\Conexion;
 use App\Exceptions\ErrorDeNegocio;
 use App\Log\Log;
@@ -89,6 +90,7 @@ class CancelacionService
         if ($cambio === 0) {
             throw new ErrorDeNegocio(self::CAMBIO_A_MITAD, 409);
         }
+        Evento::registrar('reserva.cancelada', ['reserva_id' => $reservaId], array_filter(['por' => $quien, 'motivo' => $motivo]));
     }
 
     //Cancela la reserva confirmada $reservaId y manda la devolución.
@@ -105,7 +107,7 @@ class CancelacionService
         $quien = $porElPropietario ? 'propietario' : ($limiteSaldo !== null ? 'plataforma' : 'huesped');
         $firmador = $this->firmador();
 
-        $cancelada = Conexion::enTransaccion(function () use ($reservaId, $sigueCancelable, $porElPropietario, $quien, $motivoPropietario, $firmador) {
+        $cancelada = Conexion::enTransaccion(function () use ($reservaId, $sigueCancelable, $porElPropietario, $quien, $motivoPropietario, $firmador, $limiteSaldo) {
             //Traba la reserva: si llegan dos cancelaciones juntas (o un pago del saldo), la segunda espera y ya la ve cancelada
             $reserva = ReservaRepository::paraCancelarConDevolucion($reservaId, true);
             if ($reserva === null || $reserva['estado'] !== 'confirmada' || !$sigueCancelable($reserva)) {
@@ -113,6 +115,11 @@ class CancelacionService
             }
             $devolucion = $this->devolucion($reserva, $porElPropietario);
             ReservaRepository::marcarCancelada((int) $reserva['id'], $quien, $motivoPropietario, VencimientoReserva::ahora());
+            //en la misma transacción: si la cancelación se vuelve atrás, el evento también
+            Evento::registrar($quien === 'plataforma' ? 'reserva.cancelada_por_saldo_vencido' : 'reserva.cancelada',
+                ['reserva_id' => (int) $reserva['id'], 'usuario_id' => (int) $reserva['huesped_id']],
+                array_filter(['por' => $quien, 'motivo' => $motivoPropietario, 'limite_saldo' => $limiteSaldo,
+                    'retencion' => $devolucion['retencion'], 'devolucion' => $devolucion['devolucion']], fn ($valor) => $valor !== null));
             $deCambios = $this->cancelarReservasDePago((int) $reserva['id'], $quien, $motivoPropietario, $porElPropietario, $firmador->red());
 
             $pagoId = null;
@@ -238,10 +245,13 @@ class CancelacionService
         try {
             $envio = $this->firmador()->devolver($reservaId, $devolucion['billetera'], $devolucion['devolucion_wei']);
             PagoRepository::anotarEnvio($pagoId, $envio->txHash, $envio->confirmada, VencimientoReserva::ahora());
+            Evento::registrar($envio->confirmada ? 'devolucion.confirmada' : 'devolucion.enviada', ['reserva_id' => $reservaId],
+                ['monto_pesos' => $devolucion['devolucion'], 'tx_hash' => strtolower($envio->txHash)]);
             return $envio;
         } catch (\Throwable $e) {
             //la reserva ya está cancelada: la devolución queda pendiente, sin tx_hash, para reintentarla
             Log::error('No se pudo mandar la devolución', $e, ['reserva_id' => $reservaId, 'pago_id' => $pagoId, 'tx_hash' => $envio?->txHash]);
+            Evento::registrar('devolucion.demorada', ['reserva_id' => $reservaId], ['monto_pesos' => $devolucion['devolucion']]);
             return null;
         }
     }

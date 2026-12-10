@@ -2,6 +2,7 @@
 
 namespace App\Validacion;
 
+use App\Log\Evento;
 use App\Database\Conexion;
 
 //Cuánto tiempo guarda sus noches una reserva pendiente mientras el huésped paga la seña (L2-28).
@@ -64,14 +65,22 @@ class VencimientoReserva
 
     //Anota 'expirada' en la base en todas las pendientes a las que se les pasó el plazo para pagar la seña, y
     //devuelve cuántas. Es seguro de repetir: una reserva ya expirada (o pagada a tiempo) no cumple la condición.
+    //Se buscan primero (trabadas) para anotar un evento por cada una: si justo se está pagando la seña, se espera al pago.
     public static function marcarExpiradas(): int
     {
-        $consulta = Conexion::obtener()->prepare(
-            "UPDATE reservas SET estado = 'expirada'
-             WHERE estado = 'pendiente' AND bloqueo_expira_en IS NOT NULL AND bloqueo_expira_en <= UTC_TIMESTAMP()"
-        );
-        $consulta->execute();
-        return $consulta->rowCount();
+        return Conexion::enTransaccion(function (\PDO $pdo): int {
+            $vencidas = $pdo->query(
+                "SELECT id FROM reservas
+                 WHERE estado = 'pendiente' AND bloqueo_expira_en IS NOT NULL AND bloqueo_expira_en <= UTC_TIMESTAMP()
+                 FOR UPDATE"
+            )->fetchAll(\PDO::FETCH_COLUMN);
+            $marcar = $pdo->prepare("UPDATE reservas SET estado = 'expirada' WHERE id = ?");
+            foreach ($vencidas as $id) {
+                $marcar->execute([$id]);
+                Evento::registrar('reserva.expirada', ['reserva_id' => (int) $id]);
+            }
+            return count($vencidas);
+        });
     }
 
     //"Ahora" en UTC, como se guarda en la base

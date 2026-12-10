@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Log\Evento;
 use App\Database\Conexion;
 use App\Exceptions\ErrorDeNegocio;
 use App\Mail\AvisoPagoMail;
@@ -224,6 +225,10 @@ class ReservaGrupalService
                             ReservaRepository::limpiarSaldo((int) $reserva['id']);
                         }
                     }
+                    $tipoEvento = !$confirmado ? 'reserva.pago_fallido' : ($tipo === ReservaGrupal::SENA ? 'reserva.sena_pagada' : 'reserva.saldo_pagado');
+                    Evento::registrar($tipoEvento, ['reserva_id' => (int) $reserva['id']], [
+                        'tipo' => $tipo, 'monto_pesos' => $reserva['monto'], 'tx_hash' => $txHash, 'grupo_id' => $grupoId,
+                    ] + ($confirmado ? [] : ['motivo' => $resultado->motivo]));
                 }
                 return ['a_pagar' => $aPagar, 'confirmado' => $confirmado, 'motivo' => $motivo];
             });

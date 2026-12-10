@@ -6,8 +6,10 @@
 //
 //    php scripts/borrar-registros-vencidos.php
 //
-//Es seguro de repetir: un único DELETE que solo toca los vencidos.
+//También borra los eventos de más de un año (App\Log\Evento::DIAS_QUE_SE_GUARDAN).
+//Es seguro de repetir: cada DELETE solo toca los vencidos.
 
+use App\Log\Evento;
 use App\Log\Log;
 use App\Validacion\RegistroPendiente;
 
@@ -21,6 +23,8 @@ require __DIR__ . '/../vendor/autoload.php';
 try {
     $cantidad = RegistroPendiente::borrarVencidos();
     echo "Registros pendientes vencidos borrados: $cantidad.\n";
+    $eventos = Evento::borrarViejos();
+    echo "Eventos de más de un año borrados: $eventos.\n";
 } catch (\Throwable $e) {
     Log::error('No se pudieron borrar los registros pendientes vencidos', $e);
     exit(1);

@@ -99,6 +99,7 @@ class Router {
         $this->register('GET@/backoffice/usuario', 'BackofficeController@detalle');
         $this->register('POST@/backoffice/usuario/estado', 'BackofficeController@cambiarEstado');
         $this->register('GET@/backoffice/liquidaciones', 'LiquidacionesController@todas');
+        $this->register('GET@/backoffice/actividad', 'ActividadController@listar');//el registro de eventos (pantalla Actividad)
         // ---------- fin Tarea 2 ----------
 
         // ---------- Tarea 3: sesiones escalables ----------

@@ -2,6 +2,7 @@
 
 namespace App\Validacion;
 
+use App\Log\Evento;
 use App\Database\Conexion;
 
 //El reparto del dinero de una estadía: cuánto le queda al propietario, cuánto cobra la plataforma
@@ -157,7 +158,12 @@ class Liquidacion
             throw $e;
         }
 
-        return (int) $pdo->lastInsertId();
+        $liquidacionId = (int) $pdo->lastInsertId();
+        Evento::registrar('liquidacion.generada', ['reserva_id' => $reservaId, 'usuario_id' => (int) $datos['propietario_id']], [
+            'liquidacion_id' => $liquidacionId, 'estado' => $estado, 'importe_cobrado' => $reparto['importe_cobrado'],
+            'importe_propietario' => $reparto['importe_propietario'],
+        ]);
+        return $liquidacionId;
     }
 
     //Lo que hace falta para liquidar una reserva, o false si no se puede liquidar (no existe, o no es una estadía con

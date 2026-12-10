@@ -192,6 +192,14 @@ abstract class CasoDeIntegracion extends TestCase
         return (int) $this->pdo()->lastInsertId();
     }
 
+    //Los eventos anotados de una reserva (App\Log\Evento), del primero al último, como [tipo, quién lo hizo (actor_rol)]
+    protected function eventosDeLaReserva(int $reservaId): array
+    {
+        $consulta = $this->pdo()->prepare('SELECT tipo, actor_rol FROM eventos WHERE reserva_id = ? ORDER BY id');
+        $consulta->execute([$reservaId]);
+        return array_map(fn (array $fila) => [$fila['tipo'], $fila['actor_rol']], $consulta->fetchAll());
+    }
+
     //Le marca a la unidad su punto en el mapa (en Mar de Ajó), que se exige para publicar
     protected function ubicarEnBase(int $unidadId): void
     {

@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Log\Evento;
 use App\Autorizacion\PermisosUnidad;
 use App\Database\Conexion;
 use App\Request\Request;
@@ -57,6 +58,7 @@ class PublicacionController
     private function cambiarEstado(int $unidadId, string $estado): void
     {
         Conexion::obtener()->prepare('UPDATE unidades SET estado_publicacion = ? WHERE id = ?')->execute([$estado, $unidadId]);
+        Evento::registrar($estado === 'publicada' ? 'unidad.publicada' : 'unidad.pausada', ['unidad_id' => $unidadId]);
     }
 
     //Responde 200 con el mensaje y el estado en que quedó la unidad

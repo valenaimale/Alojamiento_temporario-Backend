@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Log\Evento;
 use App\Database\Conexion;
 use App\Exceptions\ErrorDeNegocio;
 use App\Mail\AvisoPagoMail;
@@ -219,15 +220,25 @@ class PagoService
                 $ahora, $pago['confirmado'] ? $ahora : null,
             );
         }
+        $reservaId = $pago['reserva']->id;
+        $detalle = ['tipo' => $pago['tipo'], 'monto_pesos' => $pago['monto_pesos'], 'tx_hash' => $pago['tx_hash'], 'red' => $pago['red']];
         if (!$pago['confirmado']) {
+            Evento::registrar('reserva.pago_fallido', ['reserva_id' => $reservaId], $detalle + ['motivo' => $pago['motivo']]);
             return null;
         }
-        $reservaId = $pago['reserva']->id;
         if ($pago['tipo'] === Reserva::SENA) {
             ReservaRepository::confirmar($reservaId);
-            return CambioDeFechas::aplicarPagado($reservaId);
+            $cambioId = CambioDeFechas::aplicarPagado($reservaId);//si es un cambio de fechas, el evento lo anota CambioDeFechas
+            $extiende = $pago['reserva']->extiendeReservaId;
+            if ($cambioId === null && $extiende !== null) {//la extensión se anota en la reserva que extiende
+                Evento::registrar('reserva.extension_pagada', ['reserva_id' => $extiende], $detalle + ['extension_id' => $reservaId]);
+            } elseif ($cambioId === null) {
+                Evento::registrar('reserva.sena_pagada', ['reserva_id' => $reservaId], $detalle);
+            }
+            return $cambioId;
         }
         ReservaRepository::limpiarSaldo($reservaId);
+        Evento::registrar('reserva.saldo_pagado', ['reserva_id' => $reservaId], $detalle);
         return null;
     }
 

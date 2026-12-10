@@ -122,6 +122,11 @@ final class CancelacionTest extends CasoDeIntegracion
         ])->codigo);
         $this->assertSame(['error' => 'Esa reserva ya estaba cancelada'], $cliente->post('/reservas/cancelar', ['reserva_id' => $reservaId])->json());
         $this->assertCount(1, $this->devolucionesDe($reservaId));
+        //la historia de la reserva queda en el registro de eventos, toda hecha por el huésped
+        $this->assertSame([
+            ['reserva.creada', 'huesped'], ['reserva.sena_pagada', 'huesped'],
+            ['reserva.cancelada', 'huesped'], ['devolucion.confirmada', 'huesped'],
+        ], $this->eventosDeLaReserva($reservaId));
     }
 
     //Cuanto más cerca del cobro, más se retiene: de 15 a 30 días el 50 %, a menos de 15 el 70 %
@@ -186,6 +191,11 @@ final class CancelacionTest extends CasoDeIntegracion
         $fila = $this->devolucionesDe($reservaId)[0];
         $this->assertSame(['confirmado', 1], [$fila['estado'], $fila['con_fecha']]);
         $this->assertStringContainsString("Reserva $reservaId: devolución de \$29400.00 mandada ({$fila['tx_hash']})", $salida);
+        //la demora y el reintento quedan en el registro de eventos: el reintento lo hizo el sistema (el script)
+        $this->assertSame([
+            ['reserva.creada', 'huesped'], ['reserva.sena_pagada', 'huesped'], ['reserva.cancelada', 'huesped'],
+            ['devolucion.demorada', 'huesped'], ['devolucion.confirmada', 'sistema'],
+        ], $this->eventosDeLaReserva($reservaId));
     }
 
     //Corre scripts/reintentar-devoluciones.php contra la base de prueba. Devuelve [código de salida, lo que imprimió].
@@ -246,6 +256,12 @@ final class CancelacionTest extends CasoDeIntegracion
         //correrlo de nuevo no cancela ni devuelve dos veces
         $this->assertSame([0, "No hay reservas con el saldo vencido.\n"], $this->correrScript('cancelar-saldos-vencidos.php'));
         $this->assertCount(1, $this->devolucionesDe($vencida));
+        //en el registro de eventos se ve que la canceló el sistema, y no el huésped; la que está a tiempo sigue igual
+        $this->assertSame([
+            ['reserva.creada', 'huesped'], ['reserva.sena_pagada', 'huesped'],
+            ['reserva.cancelada_por_saldo_vencido', 'sistema'], ['devolucion.confirmada', 'sistema'],
+        ], $this->eventosDeLaReserva($vencida));
+        $this->assertSame([['reserva.creada', 'huesped'], ['reserva.sena_pagada', 'huesped']], $this->eventosDeLaReserva($aTiempo));
     }
 
     // ---------- sin devolución ----------
