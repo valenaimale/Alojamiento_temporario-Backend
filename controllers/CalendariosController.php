@@ -6,11 +6,15 @@ use App\Autorizacion\PermisosUnidad;
 use App\Database\Conexion;
 use App\Request\Request;
 use App\Request\Respuesta;
+use App\Services\ExportacionDeCalendarioService;
 use App\Validacion\SincronizacionDeCalendarios;
 
 //Los calendarios de Booking y Airbnb de una unidad (US3.5, RF-16): el propietario pega el enlace iCal que le da
 //cada plataforma y las tareas frecuentes bloquean acá las noches que allá están ocupadas.
 //Los manejan el propietario y el administrador asignado, igual que los bloqueos a mano (US3.3).
+//
+//También la vuelta: el enlace iCal propio de la unidad, que se pega en esas plataformas para que bloqueen allá las
+//noches vendidas acá (App\Services\ExportacionDeCalendarioService).
 //
 //La sincronización en sí está en App\Validacion\SincronizacionDeCalendarios; acá están los permisos, la
 //validación del enlace y la forma de la respuesta.
@@ -20,7 +24,8 @@ class CalendariosController
     private const LARGO_NOMBRE = 60;
     private const LARGO_URL = 500;
 
-    //GET /unidades/calendarios?id=5: los calendarios de la unidad, con cómo salió la última sincronización
+    //GET /unidades/calendarios?id=5: los calendarios de la unidad, con cómo salió la última sincronización, y la ruta
+    //del enlace propio para pegar en las otras plataformas (null si todavía no se creó)
     public function listar()
     {
         $unidad = PermisosUnidad::delPropietarioOAdministrador(Request::parametroGet('id'));//si no puede, corta acá
@@ -31,7 +36,36 @@ class CalendariosController
         );
         $consulta->execute([$unidad['id']]);
 
-        Respuesta::json(['calendarios' => array_map([$this, 'datosDe'], $consulta->fetchAll())]);
+        Respuesta::json([
+            'calendarios'   => array_map([$this, 'datosDe'], $consulta->fetchAll()),
+            'enlace_propio' => (new ExportacionDeCalendarioService())->ruta((int) $unidad['id']),
+        ]);
+    }
+
+    //POST /unidades/calendarios/enlace: {"unidad_id"}. Crea el enlace iCal de la unidad, o lo cambia si ya tenía uno
+    //(por si se filtró): el anterior deja de andar y hay que volver a pegar el nuevo en las otras plataformas.
+    public function crearEnlace()
+    {
+        $unidad = PermisosUnidad::delPropietarioOAdministrador(Request::datosJson()['unidad_id'] ?? '');
+
+        Respuesta::json([
+            'ok'            => 'Listo: copiá el enlace y pegalo en Booking o Airbnb',
+            'enlace_propio' => (new ExportacionDeCalendarioService())->crear((int) $unidad['id']),
+        ], 201);
+    }
+
+    //GET /calendario.ics?token=…: la agenda de la unidad en iCal. Es pública: la leen Booking y Airbnb, que no
+    //inician sesión. Solo dice qué noches están ocupadas, y sin el token correcto responde 404.
+    public function publicar()
+    {
+        $ical = (new ExportacionDeCalendarioService())->calendario((string) Request::parametroGet('token'));
+        if ($ical === null) {
+            return Respuesta::error('No encontramos ese calendario', 404);
+        }
+        header('Content-Type: text/calendar; charset=utf-8');
+        header('Content-Disposition: inline; filename="haylugar.ics"');
+        header('Cache-Control: no-store');//siempre la agenda de ahora, sin copias viejas en el camino
+        echo $ical;
     }
 
     //POST /unidades/calendarios/agregar: {"unidad_id", "nombre", "url"}. No lo baja en el momento: agregar un

@@ -230,6 +230,8 @@ class Router {
         $this->register('POST@/unidades/calendarios/agregar', 'CalendariosController@agregar');
         $this->register('POST@/unidades/calendarios/borrar', 'CalendariosController@borrar');
         $this->register('POST@/unidades/calendarios/sincronizar', 'CalendariosController@sincronizar');
+        $this->register('POST@/unidades/calendarios/enlace', 'CalendariosController@crearEnlace');//el enlace iCal propio
+        $this->register('GET@/calendario.ics', 'CalendariosController@publicar');//público: lo leen Booking y Airbnb
         // ---------- fin calendarios externos ----------
     }
     //Registra las rutas en el ROUTER

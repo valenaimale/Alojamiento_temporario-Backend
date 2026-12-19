@@ -75,6 +75,28 @@ class CalendarioICal
         return ['altas' => $altas, 'bajas' => $bajas];
     }
 
+    //Arma un calendario iCal con noches ocupadas, para que lo lea otra plataforma. $eventos: [['uid', 'desde',
+    //'salida', 'resumen'], ...] con fechas AAAA-MM-DD; 'salida' es el día del egreso, que es justo lo que va en DTEND
+    //(exclusivo). $ahora: el momento en UTC (DTSTAMP, obligatorio). Las líneas terminan en CRLF, como pide el RFC 5545.
+    public static function armar(array $eventos, string $ahora): string
+    {
+        $lineas = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//HayLugar//Calendario//ES', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+        foreach ($eventos as $evento) {
+            array_push(
+                $lineas,
+                'BEGIN:VEVENT',
+                'UID:' . $evento['uid'],
+                'DTSTAMP:' . $ahora,
+                'DTSTART;VALUE=DATE:' . str_replace('-', '', $evento['desde']),
+                'DTEND;VALUE=DATE:' . str_replace('-', '', $evento['salida']),
+                'SUMMARY:' . $evento['resumen'],
+                'END:VEVENT'
+            );
+        }
+        $lineas[] = 'END:VCALENDAR';
+        return implode("\r\n", $lineas) . "\r\n";
+    }
+
     //Las líneas plegadas de iCal vuelven a ser una sola: una línea que sigue empieza con un espacio o un tabulador
     //(RFC 5545). Si no se desdobla, una URL larga o un resumen cortado se leen partidos.
     private static function desdoblar(string $texto): string

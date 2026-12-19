@@ -23,6 +23,22 @@ final class CalendarioICalTest extends TestCase
         $this->assertSame('CLOSED - Not available', $eventos[0]['resumen']);
     }
 
+    //Lo que publicamos se lee de vuelta con las mismas noches: la salida (DTEND) no es una noche ocupada
+    public function testElCalendarioQueArmamosSeLeeConLasMismasNoches(): void
+    {
+        $ical = CalendarioICal::armar([
+            ['uid' => 'reserva-7@haylugar', 'desde' => '2027-03-10', 'salida' => '2027-03-13', 'resumen' => 'HayLugar: reservado'],
+        ], '20261219T120000Z');
+
+        $this->assertSame(
+            [['uid' => 'reserva-7@haylugar', 'desde' => '2027-03-10', 'hasta' => '2027-03-12', 'resumen' => 'HayLugar: reservado']],
+            CalendarioICal::eventos($ical)
+        );
+        $this->assertStringStartsWith("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n", $ical);
+        $this->assertStringContainsString("DTSTAMP:20261219T120000Z\r\n", $ical);
+        $this->assertStringEndsWith("END:VCALENDAR\r\n", $ical);
+    }
+
     //Los eventos vienen ordenados por fecha, como se leen en la agenda
     public function testLosEventosSalenOrdenadosPorFecha(): void
     {

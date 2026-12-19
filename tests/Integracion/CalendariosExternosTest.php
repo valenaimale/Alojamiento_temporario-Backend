@@ -2,6 +2,7 @@
 
 namespace Tests\Integracion;
 
+use App\Validacion\CalendarioICal;
 use Tests\Soporte\EntornoDePrueba;
 
 //Sincronizar la agenda con Booking y Airbnb (US3.5, RF-16): el propietario carga el enlace iCal de cada
@@ -162,7 +163,119 @@ final class CalendariosExternosTest extends CasoDeIntegracion
         $this->assertSame(0, $this->bloqueosDelCalendario($calendarioId));
     }
 
+    // ---------- el enlace propio (exportar) ----------
+
+    //El propietario crea el enlace de su unidad; cualquiera que lo tenga lee la agenda en iCal, sin iniciar sesión.
+    //Salen la reserva confirmada, la pendiente vigente y el bloqueo a mano; no salen la cancelada, la pendiente
+    //vencida, las que ya terminaron ni lo que vino de otro calendario. Y no se filtra ningún dato del huésped.
+    public function testElEnlacePropioPublicaLasNochesOcupadasSinDatosDelHuesped(): void
+    {
+        [$cliente, $unidadId] = $this->unidadDePropietario();
+        $huesped = $this->crearUsuarioEnBase('huesped', ['nombre' => 'Nombre Secreto']);
+        $confirmada = $this->reservaEnBase($unidadId, $huesped['id'], '+10 days', '+13 days', 'confirmada');
+        $vigente = $this->reservaEnBase($unidadId, $huesped['id'], '+20 days', '+22 days', 'pendiente', '+10 minutes');
+        $this->reservaEnBase($unidadId, $huesped['id'], '+30 days', '+32 days', 'pendiente', '-1 minute');
+        $this->reservaEnBase($unidadId, $huesped['id'], '+40 days', '+42 days', 'cancelada');
+        $this->reservaEnBase($unidadId, $huesped['id'], '-5 days', '-2 days', 'finalizada');
+        $aMano = $this->bloqueoEnBase($unidadId, $this->fecha('+50 days'), $this->fecha('+51 days'), null);
+        $booking = $this->agregar($cliente, $unidadId, 'Booking', self::ICAL_BOOKING);
+        $this->bloqueoEnBase($unidadId, $this->fecha('+60 days'), $this->fecha('+61 days'), $booking);
+
+        $this->assertNull($cliente->get('/unidades/calendarios', ['id' => $unidadId])->json()['enlace_propio']);
+        $ruta = $this->crearEnlace($cliente, $unidadId);
+        $this->assertSame($ruta, $cliente->get('/unidades/calendarios', ['id' => $unidadId])->json()['enlace_propio']);
+        $respuesta = $this->leer($ruta);
+
+        $this->assertSame(200, $respuesta->codigo, $respuesta->cuerpo);
+        $this->assertStringStartsWith('text/calendar', (string) $respuesta->header('Content-Type'));
+        $this->assertSame([
+            ["reserva-$confirmada@haylugar", $this->fecha('+10 days'), $this->fecha('+12 days')],
+            ["reserva-$vigente@haylugar", $this->fecha('+20 days'), $this->fecha('+21 days')],
+            ["bloqueo-$aMano@haylugar", $this->fecha('+50 days'), $this->fecha('+51 days')],
+        ], array_map(fn ($e) => [$e['uid'], $e['desde'], $e['hasta']], CalendarioICal::eventos($respuesta->cuerpo)));
+        $this->assertStringNotContainsString('Secreto', $respuesta->cuerpo);
+        $this->assertStringNotContainsString($huesped['mail'], $respuesta->cuerpo);
+    }
+
+    //La ida y la vuelta: lo que publica una unidad bloquea las mismas noches en otra que lee ese enlace, y si la
+    //reserva se cancela, en la lectura siguiente se liberan
+    public function testLoQuePublicaUnaUnidadLoLeeOtraYSeLiberaAlCancelar(): void
+    {
+        [$cliente, $origen] = $this->unidadDePropietario();
+        $huesped = $this->crearUsuarioEnBase('huesped');
+        $reserva = $this->reservaEnBase($origen, $huesped['id'], '+10 days', '+13 days', 'confirmada');
+        $ruta = $this->crearEnlace($cliente, $origen);
+        [$otro, $destino] = $this->unidadDePropietario();
+        $calendarioId = $this->agregar($otro, $destino, 'HayLugar', 'https://ejemplo.com' . $ruta);
+
+        $alta = $this->sincronizar($calendarioId, [], null, $this->leer($ruta)->cuerpo);
+        $noches = $this->pdo()->query("SELECT fecha_desde, fecha_hasta FROM bloqueos_calendario WHERE calendario_id = $calendarioId")->fetch(\PDO::FETCH_NUM);
+        $this->pdo()->exec("UPDATE reservas SET estado = 'cancelada' WHERE id = $reserva");
+        $baja = $this->sincronizar($calendarioId, [], null, $this->leer($ruta)->cuerpo);
+
+        $this->assertSame(1, $alta['bloqueadas']);
+        $this->assertSame([$this->fecha('+10 days'), $this->fecha('+12 days')], $noches);
+        $this->assertSame(1, $baja['liberadas']);
+        $this->assertSame(0, $this->bloqueosDelCalendario($calendarioId));
+    }
+
+    //Al cambiar el enlace, el anterior deja de andar. Con un token inventado o sin token, 404.
+    public function testAlCambiarElEnlaceElAnteriorDejaDeAndar(): void
+    {
+        [$cliente, $unidadId] = $this->unidadDePropietario();
+        $viejo = $this->crearEnlace($cliente, $unidadId);
+        $nuevo = $this->crearEnlace($cliente, $unidadId);
+
+        $this->assertNotSame($viejo, $nuevo);
+        $this->assertSame(404, $this->leer($viejo)->codigo);
+        $this->assertSame(200, $this->leer($nuevo)->codigo);
+        foreach (['/calendario.ics', '/calendario.ics?token=inventado', '/calendario.ics?token=' . str_repeat('a', 32)] as $ruta) {
+            $this->assertSame(404, $this->leer($ruta)->codigo, $ruta);
+        }
+    }
+
+    //Solo quien maneja la unidad puede crear su enlace
+    public function testNadieMasCreaElEnlaceDeOtraUnidad(): void
+    {
+        [, $unidadId] = $this->unidadDePropietario();
+        [$otro] = $this->unidadDePropietario();
+
+        $this->assertSame(404, $otro->post('/unidades/calendarios/enlace', ['unidad_id' => $unidadId])->codigo);
+        $this->assertSame(401, $this->cliente()->post('/unidades/calendarios/enlace', ['unidad_id' => $unidadId])->codigo);
+    }
+
     // ---------- ayudas ----------
+
+    //Lee un enlace de calendario sin sesión, como Booking. El cliente de los tests pisa los parámetros que vengan en la
+    //ruta, así que van aparte.
+    private function leer(string $ruta)
+    {
+        parse_str((string) parse_url($ruta, PHP_URL_QUERY), $parametros);
+        return $this->cliente()->get((string) parse_url($ruta, PHP_URL_PATH), $parametros);
+    }
+
+    //Crea (o cambia) el enlace propio de la unidad y devuelve su ruta
+    private function crearEnlace($cliente, int $unidadId): string
+    {
+        $respuesta = $cliente->post('/unidades/calendarios/enlace', ['unidad_id' => $unidadId]);
+        $this->assertSame(201, $respuesta->codigo, $respuesta->cuerpo);
+        $this->assertMatchesRegularExpression('#^/calendario\.ics\?token=[0-9a-f]{32}$#', $respuesta->json()['enlace_propio']);
+        return $respuesta->json()['enlace_propio'];
+    }
+
+    //Una reserva ya guardada en ese estado. $expira: cuándo vence el plazo de la seña, si es pendiente.
+    private function reservaEnBase(int $unidadId, int $huespedId, string $ingreso, string $egreso, string $estado, ?string $expira = null): int
+    {
+        $this->pdo()->prepare(
+            'INSERT INTO reservas (unidad_id, huesped_id, fecha_ingreso, fecha_egreso, cantidad_personas, estado, bloqueo_expira_en, importe_total,
+                                   porcentaje_sena, importe_sena, retencion_mas_de_30, retencion_de_15_a_30, retencion_menos_de_15, politica_aceptada_en)
+             VALUES (?, ?, ?, ?, 2, ?, ?, 100000, 30, 30000, 0, 50, 100, UTC_TIMESTAMP())'
+        )->execute([
+            $unidadId, $huespedId, $this->fecha($ingreso), $this->fecha($egreso), $estado,
+            $expira === null ? null : gmdate('Y-m-d H:i:s', strtotime($expira)),
+        ]);
+        return (int) $this->pdo()->lastInsertId();
+    }
 
     //Un enlace que no devuelve un iCal (una página web, un link mal copiado) se marca como error del enlace: lo arregla
     //el propietario, así que el cron no lo cuenta como falla. Los bloqueos que ya había traído ese calendario siguen.
@@ -182,16 +295,17 @@ final class CalendariosExternosTest extends CasoDeIntegracion
 
     //Sincroniza el calendario con un iCal armado acá (sin red): cada evento es [uid, noche Ymd, resumen] de una noche.
     //Con $falla, la bajada falla con ese mensaje, como cuando el enlace no responde o no devuelve un iCal.
+    //Con $texto, se lee ese iCal tal cual en lugar de armarlo con $eventos.
     //Corre en un proceso aparte con las variables de la base de prueba: en el proceso del test, Conexion apunta a la
     //base de desarrollo de quien los corre.
-    private function sincronizar(int $calendarioId, array $eventos, ?string $falla = null): array
+    private function sincronizar(int $calendarioId, array $eventos, ?string $falla = null, ?string $texto = null): array
     {
         $ical = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n";
         foreach ($eventos as [$uid, $noche, $resumen]) {
             $salida = (new \DateTimeImmutable($noche))->modify('+1 day')->format('Ymd');
             $ical .= "BEGIN:VEVENT\r\nUID:$uid\r\nDTSTART;VALUE=DATE:$noche\r\nDTEND;VALUE=DATE:$salida\r\nSUMMARY:$resumen\r\nEND:VEVENT\r\n";
         }
-        $ical .= "END:VCALENDAR\r\n";
+        $ical = $texto ?? $ical . "END:VCALENDAR\r\n";
 
         $codigo = 'require "vendor/autoload.php";'
             . '$c = App\Database\Conexion::obtener()->query("SELECT * FROM calendarios_externos WHERE id = ' . $calendarioId . '")->fetch();'

@@ -1,6 +1,6 @@
 # Backups y restore
 
-**En resumen:** la base de producción tiene **dos backups independientes**: el automático diario de Aiven y uno propio **cada hora**, cifrado, que se guarda 30 días en GitHub. El backup propio **se restaura de prueba cada vez que se hace**: se sabe que sirve, no se supone. El código del back y del front está en GitHub, y Railway y Vercel guardan los despliegues anteriores para volver atrás con un clic.
+**En resumen:** la base de producción tiene **dos backups independientes**: el automático diario de Aiven y uno propio, **programado cada hora**, cifrado, que se guarda 30 días en GitHub. El backup propio **se restaura de prueba cada vez que se hace**: se sabe que sirve, no se supone. El código del back y del front está en GitHub, y Railway y Vercel guardan los despliegues anteriores para volver atrás con un clic.
 
 **Restaurar desde el entorno desplegado** (sin la PC de nadie): GitHub → **Actions → Restaurar un backup → Run workflow** carga el último backup en una base nueva de Aiven y deja la comparación de filas en el resumen. Nunca pisa producción.
 
@@ -9,7 +9,7 @@
 | Qué | Backup | Dónde queda | Cuánto tiempo | Cómo se recupera |
 |---|---|---|---|---|
 | **Base de datos** (Aiven) | Automático de Aiven, todos los días | Fuera del servidor de la base: DigitalOcean, San Francisco (`do-sfo2`) | Unos días (depende del plan) | Desde la consola de Aiven ("Backups and forking") |
-| **Base de datos** | **Propio**: dump cifrado, cada hora | GitHub Actions, como artifact de cada ejecución | **30 días** | Con `scripts/backup/restaurar-backup.sh` (abajo) |
+| **Base de datos** | **Propio**: dump cifrado, programado cada hora | GitHub Actions, como artifact de cada ejecución | **30 días** | Con `scripts/backup/restaurar-backup.sh` (abajo) |
 | **Código del back y del front** | Cada commit | GitHub (y en la PC de cada integrante) | Todo el historial | `git clone` |
 | **Back desplegado** (Railway) | Cada despliegue | Railway | Los despliegues anteriores | Railway → el servicio → *Deployments* → *Redeploy* en uno anterior |
 | **Front desplegado** (Vercel) | Cada despliegue | Vercel | Los despliegues anteriores | Vercel → el proyecto → *Deployments* → *Instant Rollback* |
@@ -33,7 +33,7 @@ Lo hace el workflow [`.github/workflows/backup-bd.yml`](../.github/workflows/bac
 4. **Lo restaura de prueba** en un MySQL vacío que se crea solo para eso, y compara las filas de cada tabla con las del paso 1. El resultado queda en el resumen de la ejecución.
 5. **Lo guarda 30 días** como artifact: el `.sql.gz.gpg` (el backup) y el `.filas.tsv` (las filas de cada tabla).
 
-Corre solo **cada hora** (en el minuto 17). GitHub puede demorar unos minutos el arranque de las ejecuciones programadas. Para hacer uno en el momento (por ejemplo, antes de una migración): GitHub → **Actions → Backup de la base → Run workflow**.
+Está **programado cada hora** (en el minuto 17), pero **GitHub no lo garantiza**: demora o saltea ejecuciones programadas. Medido el 19/12/2026: la mitad de los backups salió más de 15 horas después del anterior, y el peor caso fue de 39 horas. Para hacer uno en el momento (por ejemplo, antes de una migración): GitHub → **Actions → Backup de la base → Run workflow**.
 
 **Nunca escribe en producción**: solo la lee.
 
@@ -119,7 +119,7 @@ El script [`scripts/backup/restaurar-backup.sh`](../scripts/backup/restaurar-bac
 3. En Railway, cambiar `DB_NAME` (y `DB_HOST`, si es otro servicio) en el back y en los dos crons. Railway vuelve a desplegar solo.
 4. Verificar `https://<back>/estado` → `"base_de_datos": "ok"`.
 
-Se pierde lo que pasó entre el último backup y el desastre (como mucho, una hora). Los **pagos** no se pierden: están en la blockchain, y el contrato guarda cuánto se pagó y devolvió de cada reserva.
+Se pierde lo que pasó entre el último backup y el desastre (la idea es una hora; en la práctica, lo que haya tardado GitHub: ver arriba). Los **pagos** no se pierden: están en la blockchain, y el contrato guarda cuánto se pagó y devolvió de cada reserva.
 
 ## Cómo se verifica
 
@@ -129,6 +129,6 @@ Se pierde lo que pasó entre el último backup y el desastre (como mucho, una ho
 
 ## Límites
 
-- El backup es cada hora: no es una réplica en tiempo real.
+- El backup está programado cada hora, pero GitHub saltea ejecuciones: pueden pasar muchas horas entre uno y otro. Antes de algo delicado, correrlo a mano. No es una réplica en tiempo real.
 - Los artifacts de GitHub duran 30 días; para guardar uno más tiempo, se descarga.
 - Una diferencia de pocas filas en la prueba puede ser normal: alguien usó la aplicación entre el conteo y el dump. Lo que nunca puede pasar es que falte una tabla (eso hace fallar la prueba).
