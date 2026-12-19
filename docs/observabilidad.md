@@ -4,7 +4,7 @@
 
 | Pregunta | Dónde se mira | Quién lo escribe |
 |---|---|---|
-| ¿La API está viva ahora? | `GET /estado` y el **monitor** de GitHub Actions (cada 15 minutos, avisa por mail si cae) | El back / GitHub |
+| ¿La API está viva ahora? | `GET /estado` y el **monitor** de GitHub Actions (programado cada 15 minutos, avisa por mail si la encuentra caída) | El back / GitHub |
 | ¿Qué falló en esta petición, técnicamente? | **Logs** JSON en Railway, buscando por `request_id` | `App\Log\Log` |
 | ¿Quién hizo qué y cuándo, en el negocio? | Pantalla **Actividad** del backoffice | `App\Log\Evento` ([api/actividad.md](api/actividad.md)) |
 | ¿Corren los crons? ¿Fallaron? ¿Por qué? | Pantalla **Estado del sistema** del backoffice | `App\Validacion\CorridaDeTareas` |
@@ -16,14 +16,14 @@ Responde **200** si el back y la base responden, y **503** si no. Trae la versi�
 
 ## 2. Monitor externo (uptime)
 
-El workflow [`.github/workflows/monitor.yml`](../.github/workflows/monitor.yml) consulta `/estado` **cada 15 minutos desde afuera** (los servidores de GitHub, no Railway): así se detecta también si se cae Railway entero.
+El workflow [`.github/workflows/monitor.yml`](../.github/workflows/monitor.yml) consulta `/estado` **desde afuera**, programado cada 15 minutos (los servidores de GitHub, no Railway): así se detecta también si se cae Railway entero.
 
 - Si no responde 200 con `"estado":"ok"`, espera 30 segundos y prueba otra vez (para no avisar por un corte de un segundo).
 - Si sigue mal, la ejecución **falla y GitHub manda un mail** a quien tiene notificaciones de Actions.
 - Cada ejecución deja en su resumen la URL, el código HTTP y cuánto tardó. La pantalla Estado del sistema calcula con esas ejecuciones el **% de disponibilidad**.
 - La URL se puede cambiar con la variable del repo `URL_ESTADO` (Settings → Secrets and variables → Actions → Variables). Si no está, usa la del back de Railway.
 
-> GitHub puede demorar algunos minutos las ejecuciones programadas: sirve para enterarse de una caída, no para medir segundos.
+> **GitHub no garantiza los horarios.** Está programado cada 15 minutos, pero saltea muchas ejecuciones: medido el 19/12/2026, la mitad salió más de 6 horas después de la anterior. Sirve para tener un historial desde afuera, no para enterarse de una caída en el momento.
 
 ## 3. Logs técnicos
 

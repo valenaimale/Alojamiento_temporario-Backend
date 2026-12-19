@@ -148,6 +148,36 @@ php scripts/sincronizar-calendarios.php --unidad=5  # los de una unidad
 
 Un enlace que no anda (no responde, devuelve un error o no es un iCal) queda como **aviso** en el log y en `ultimo_error`, y el script sale con 0: lo tiene que arreglar el propietario, y no tiene sentido que el cron se marque como fallido (y mande un mail) cada 10 minutos por eso. Sale con 1 solo si falla algo nuestro, como no poder guardar los bloqueos.
 
+### La vuelta: publicar nuestra agenda
+
+Con lo anterior solo nos enteramos nosotros. Para que **Booking y Airbnb bloqueen las noches vendidas acá**, cada unidad tiene su **propio enlace iCal**, que el propietario pega en esas plataformas (`App\Services\ExportacionDeCalendarioService`).
+
+```
+POST /unidades/calendarios/enlace      {"unidad_id": 5}      → 201 {"ok": "…", "enlace_propio": "/calendario.ics?token=…"}
+GET  /calendario.ics?token=…                                  → 200 text/calendar, o 404
+```
+
+- `POST` crea el enlace o, si ya había uno, **lo cambia** (por si se filtró): el anterior deja de andar. Lo hacen el propietario o el administrador asignado.
+- `GET /calendario.ics` es **público**, porque esas plataformas no inician sesión: lo protege el token (128 bits al azar). Solo dice qué noches están ocupadas, **sin datos del huésped ni importes**.
+- **Salen:** las reservas confirmadas, las pendientes con el plazo de la seña vigente y los bloqueos a mano, de hoy en adelante.
+- **No salen los bloqueos que vinieron de otro calendario.** Si salieran, una reserva de Booking volvería a Booking como nuestra; al cancelarse allá, cada lado la seguiría viendo ocupada en el otro y no se liberaría nunca. Booking y Airbnb se conectan entre sí directamente.
+
+### Por qué iCal y no webhooks
+
+| | iCal (lo que usamos) | Webhooks / API |
+|---|---|---|
+| **Quién puede usarlo** | Cualquier propietario: copia y pega un enlace | Solo proveedores de conectividad aprobados por Booking o Airbnb: hace falta un acuerdo con ellos |
+| **Cómo funciona** | Preguntamos nosotros cada 10 minutos (*pull*) | Nos avisan en el momento (*push*) |
+| **Demora** | Nosotros: hasta unos 10 minutos. Ellos leen el nuestro cuando quieren, y puede tardar horas | Segundos |
+| **Si se cae un lado** | La próxima lectura trae todo de nuevo: se corrige solo | Si se pierde un aviso hay que tener reintentos y, aparte, reconciliar |
+| **Qué trae** | Solo noches ocupadas | También precios, huéspedes y pagos |
+
+**La decisión:** Booking y Airbnb no le mandan webhooks a cualquiera, así que un endpoint nuestro quedaría esperando avisos que nunca van a llegar. iCal es lo que ofrecen a todos los anfitriones.
+
+**El riesgo que queda:** entre que se vende una noche allá y la leemos, alguien la puede reservar acá. No se elimina con iCal: se achica (leemos cada 10 minutos, y el propietario puede tocar "Sincronizar ahora") y se detecta (la noche repetida se le avisa como **conflicto**, sin cancelarle la reserva a nadie). Dentro de HayLugar no existe: ahí la reserva traba la unidad en la base.
+
+**Si algún día hubiera un acuerdo:** el webhook entraría como un aviso de "volvé a leer este calendario" (`SincronizacionDeCalendarios::uno`), y la lectura periódica quedaría como respaldo.
+
 ### Los calendarios de una unidad
 
 ```
@@ -155,7 +185,7 @@ GET /unidades/calendarios?id=5
 ```
 
 ```json
-{"calendarios": [{
+{"enlace_propio": "/calendario.ics?token=…", "calendarios": [{
   "id": 3, "nombre": "Booking", "url": "https://ical.booking.com/v1/export?t=…",
   "ultima_sincronizacion": "2026-12-01T14:10:00Z", "ultimo_error": null, "ultimo_error_en": null,
   "noches_bloqueadas": 4
