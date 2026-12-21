@@ -209,6 +209,8 @@ La plataforma manda **una** transacción `liquidar(reservaId, destinatarios[], m
 | `202` | `{"ok": "La liquidación quedó anotada: sale en unos minutos", "tx_hash": null}` | Otro proceso estaba mandando esa reserva justo en ese momento: no se manda dos veces, sale con el reintento del cron |
 | `404` | `{"error": "No encontramos esa liquidación"}` | |
 
+**Aviso por mail:** cuando la liquidación queda `pagada` (al confirmarse la transacción, la pague el backoffice o el cron), le llega un mail al propietario con lo que recibió y otro al administrador de la unidad, si tiene, con su comisión (`LiquidacionMail`). Los dos dicen el motivo: estadía, cancelación del huésped, cancelación por saldo impago, no-show, extensión o cambio de fechas. En una cancelación o un no-show cuentan también cuánto pagó el huésped, cuánto se le devolvió y cuánto se retuvo. Si el mail falla, la liquidación igual queda pagada y el error va al log. Se manda una sola vez: solo cuando la liquidación pasa de `pendiente` a `pagada`.
+
 ### Listado del backoffice
 
 ```
@@ -226,6 +228,7 @@ Todas las liquidaciones, de la más nueva a la más vieja, para la pantalla del 
       "creado_en": "2026-11-20T13:00:00Z", "liquidada_en": null, "transaccion": null,
       "reserva": {"id": 12, "ingreso": "2026-11-08", "egreso": "2026-11-13", "noches": 5, "huesped": "Juan Pérez", "unidad": {"nombre": "Casa del Bosque", "...": "..."}},
       "propietario": "Marisa Gómez", "administrador": "Cacho Fernández",
+      "pagado_huesped": "425000.00", "devuelto_huesped": "0.00",
       "importe_cobrado": "425000.00", "importe_propietario": "329375.00",
       "comision_administrador": "63750.00", "comision_plataforma": "31875.00", "excepcion": "0.00",
       "faltante": null, "faltan_billeteras": []
@@ -233,6 +236,8 @@ Todas las liquidaciones, de la más nueva a la más vieja, para la pantalla del 
   ]
 }
 ```
+
+`pagado_huesped` es lo que pagó el huésped (seña y saldo confirmados) y `devuelto_huesped`, lo que se le devolvió por la política de cancelación (las devoluciones que no fallaron). Con eso la cuenta cierra: `pagado_huesped` = `devuelto_huesped` + `importe_cobrado`, e `importe_cobrado` = `importe_propietario` + `comision_administrador` + `comision_plataforma` + `excepcion`. En una estadía normal `devuelto_huesped` es `"0.00"`.
 
 `situacion` dice qué se puede hacer con cada una:
 
