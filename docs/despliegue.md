@@ -220,7 +220,7 @@ Cada una es un **servicio nuevo** del mismo proyecto, desde el mismo repo, que a
 3. En **Settings → Deploy**:
    - **Custom Start Command:** `php scripts/tareas-programadas.php frecuentes` (o `diarias`). Es obligatorio: sin él arrancaría el servidor web, que nunca termina.
    - **Cron Schedule:** `*/10 * * * *` para `frecuentes`, y `0 9 * * *` para `diarias` (Railway usa UTC: son las 6 de Argentina).
-   - `frecuentes` anota las reservas expiradas sin seña, pasa a **no-show** las confirmadas sin ingreso con el plazo vencido (decisión #67), reintenta las devoluciones, genera las liquidaciones y las **paga** con `liquidar` del contrato; `diarias` cancela los saldos vencidos y manda los recordatorios. La lista está en `scripts/tareas-programadas.php`.
+   - `frecuentes` anota las reservas expiradas sin seña, pasa a **no-show** las confirmadas sin ingreso con el plazo vencido (decisión #67), pasa a **finalizada** las que terminaron ayer o antes y nadie les registró el egreso, reintenta las devoluciones, genera las liquidaciones y las **paga** con `liquidar` del contrato; `diarias` cancela los saldos vencidos y manda los recordatorios. La lista está en `scripts/tareas-programadas.php`.
 4. Sin dominio público: no atienden pedidos web.
 5. **Backup puntual** (solo en `frecuentes`): la variable `GITHUB_TOKEN_BACKUP`, un token de GitHub *fine-grained* con acceso **solo** al repo del back y el permiso **Actions: Read and write**. Con eso, `frecuentes` se fija cuándo fue el último backup y, si tiene más de una hora, lo pide con "Run workflow" (`scripts/pedir-backup.php`, [backups.md](backups.md)). Sin la variable no hace nada.
 
