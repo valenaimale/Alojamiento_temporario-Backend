@@ -5,6 +5,7 @@ namespace App\Validacion;
 use App\Log\Evento;
 use App\Database\Conexion;
 use App\Log\Log;
+use App\Mail\LiquidacionMail;
 
 //Paga una liquidación de verdad: llama a liquidar(reservaId, destinatarios, montos) del contrato PasarelaPago, que le
 //manda a cada uno su parte de lo que la reserva tiene retenido (decisiones #58 a #61 de docs/pagos-decisiones.md).
@@ -266,8 +267,9 @@ class PagoDeLiquidacion
             "UPDATE liquidaciones SET estado = 'pagada', liquidada_en = ? WHERE reserva_id = ? AND estado = 'pendiente'"
         );
         $consulta->execute([VencimientoReserva::ahora(), $reservaId]);
-        if ($consulta->rowCount() > 0) {//si ya estaba pagada, no se anota dos veces
+        if ($consulta->rowCount() > 0) {//si ya estaba pagada, no se anota ni se avisa dos veces
             Evento::registrar('liquidacion.pagada', ['reserva_id' => $reservaId]);
+            LiquidacionMail::avisarPago($reservaId);//al propietario y al administrador; nunca lanza excepciones
         }
     }
 

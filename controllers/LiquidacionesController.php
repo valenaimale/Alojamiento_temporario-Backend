@@ -156,6 +156,10 @@ class LiquidacionesController
                 'reserva'                => $this->reservaDe($fila),
                 'propietario'            => $fila['propietario'],
                 'administrador'          => $fila['administrador'],
+                //lo que pagó el huésped y lo que se le devolvió (en una cancelación): pagado = devuelto + importe_cobrado,
+                //e importe_cobrado = propietario + administrador + plataforma + excepción
+                'pagado_huesped'         => $this->pesos($fila['pagado_huesped']),
+                'devuelto_huesped'       => $this->pesos($fila['devuelto_huesped']),
                 'importe_cobrado'        => $fila['importe_cobrado'],
                 'importe_propietario'    => $fila['importe_propietario'],
                 'comision_administrador' => $fila['comision_administrador'],
@@ -288,6 +292,10 @@ class LiquidacionesController
                     " . CambioDeFechas::importePropio('r') . " AS importe_total,
                     r.extiende_reserva_id, r.cambio_de_reserva_id,
                     t.tx_hash, t.red AS tx_red,
+                    (SELECT COALESCE(SUM(g.monto_pesos), 0) FROM pagos g
+                      WHERE g.reserva_id = q.reserva_id AND g.tipo IN ('sena', 'saldo') AND g.estado = 'confirmado') AS pagado_huesped,
+                    (SELECT COALESCE(SUM(g.monto_pesos), 0) FROM pagos g
+                      WHERE g.reserva_id = q.reserva_id AND g.tipo = 'devolucion' AND g.estado <> 'fallido') AS devuelto_huesped,
                     EXISTS (SELECT 1 FROM pagos e WHERE e.reserva_id = q.reserva_id
                               AND e.tipo IN (" . PagoDeLiquidacion::TIPOS . ")) AS tiene_pagos,
                     u.id AS unidad_id, u.nombre AS unidad, l.nombre AS localidad, l.provincia,
@@ -438,6 +446,13 @@ class LiquidacionesController
             'porcentaje' => $fila['porcentaje_comision_administrador'],
             'billetera'  => $fila['administrador_billetera'],   //null si todavía no la cargó (#44)
         ];
+    }
+
+    //Una suma de la base ("59500.00", o "0" si salió de COALESCE) con dos decimales, como los demás importes.
+    //Con bcadd y no con float: los importes tienen que cerrar al centavo (RNF-22).
+    private function pesos(string|int $monto): string
+    {
+        return bcadd((string) $monto, '0', 2);
     }
 
     //"2026-11-05 12:30:00" (como lo guarda la base, en UTC) → "2026-11-05T12:30:00Z"; null queda en null

@@ -547,6 +547,63 @@ final class LiquidacionesTest extends CasoDeIntegracion
         $this->assertSame('255000000000000', array_reduce($this->pagosDeLiquidacion($escena['reserva']), fn ($s, $p) => bcadd($s, $p['monto_wei'], 0), '0'));
     }
 
+    //En el backoffice, una cancelada muestra lo que pagó el huésped y lo que se le devolvió: con eso, la cuenta cierra
+    //(pagado = devuelto + propietario + administrador + plataforma)
+    public function testElBackofficeVeLoQuePagoYLoQueSeLeDevolvioAlHuesped(): void
+    {
+        $escena = $this->escenaCancelada('59500.00');
+        $this->generar();
+        $id = $this->liquidacionesDe($escena['propietario']['mail'])[0]['id'];
+
+        $liquidacion = $this->delListado($this->sesionDeBackoffice(), $id);
+
+        $this->assertSame('85000.00', $liquidacion['pagado_huesped']);
+        $this->assertSame('59500.00', $liquidacion['devuelto_huesped']);
+        $repartido = array_reduce(
+            [$liquidacion['devuelto_huesped'], $liquidacion['importe_propietario'], $liquidacion['comision_administrador'], $liquidacion['comision_plataforma']],
+            fn (string $suma, string $parte): string => bcadd($suma, $parte, 2),
+            '0'
+        );
+        $this->assertSame($liquidacion['pagado_huesped'], $repartido);
+    }
+
+    //Una estadía normal no tiene devolución: lo pagado es todo lo que se reparte
+    public function testEnUnaEstadiaNoHayDevolucion(): void
+    {
+        $escena = $this->escena();
+        $this->generar();
+        $id = $this->liquidacionesDe($escena['propietario']['mail'])[0]['id'];
+
+        $liquidacion = $this->delListado($this->sesionDeBackoffice(), $id);
+
+        $this->assertSame('425000.00', $liquidacion['pagado_huesped']);
+        $this->assertSame('0.00', $liquidacion['devuelto_huesped']);
+        $this->assertSame($liquidacion['pagado_huesped'], $liquidacion['importe_cobrado']);
+    }
+
+    //Al pagarse la liquidación, les llega un mail al propietario y al administrador con lo que recibió cada uno
+    //(necesita Mailpit: en GitHub Actions corre; en una máquina local, si no está levantado, se saltea)
+    public function testAlPagarLaLiquidacionLesAvisaPorMailAlPropietarioYAlAdministrador(): void
+    {
+        $mailpit = new \GuzzleHttp\Client(['base_uri' => getenv('MAILPIT_URL') ?: 'http://127.0.0.1:8025', 'timeout' => 5, 'http_errors' => false]);
+        try {
+            $mailpit->get('/api/v1/info');
+        } catch (\Throwable $e) {
+            $this->markTestSkipped('Mailpit no está corriendo (en GitHub Actions sí corre este test)');
+        }
+        $escena = $this->escenaCancelada('59500.00');
+        $this->generar();
+        $id = $this->liquidacionesDe($escena['propietario']['mail'])[0]['id'];
+
+        $this->assertSame(200, $this->sesionDeBackoffice()->post('/liquidaciones/pagar', ['liquidacion_id' => $id])->codigo);
+
+        foreach (['propietario' => 'Te pagamos la liquidación de', 'administrador' => 'Te pagamos la comisión de'] as $quien => $asunto) {
+            $busqueda = json_decode((string) $mailpit->get('/api/v1/search', ['query' => ['query' => 'to:"' . $escena[$quien]['mail'] . '"']])->getBody(), true);
+            $this->assertNotEmpty($busqueda['messages'] ?? [], "No le llegó el aviso al $quien");
+            $this->assertStringStartsWith($asunto, $busqueda['messages'][0]['Subject']);
+        }
+    }
+
     //Mientras la devolución no se confirma, no se sabe cuánto queda en el contrato: todavía no se liquida
     public function testUnaCanceladaConLaDevolucionEnCaminoTodaviaNoSeLiquida(): void
     {
