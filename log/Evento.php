@@ -38,6 +38,7 @@ class Evento
         'reserva.cancelada'                   => 'Reserva cancelada',
         'reserva.cancelada_por_saldo_vencido' => 'Cancelada por saldo vencido',
         'reserva.no_show'                     => 'El huésped no se presentó',
+        'reserva.finalizada_sola'             => 'Estadía cerrada sola (nadie registró el egreso)',
         'reserva.recordatorio_saldo'          => 'Recordatorio para pagar el saldo',
         'devolucion.enviada'                  => 'Devolución enviada',
         'devolucion.demorada'                 => 'Devolución demorada (se reintenta sola)',
