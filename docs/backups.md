@@ -33,7 +33,12 @@ Lo hace el workflow [`.github/workflows/backup-bd.yml`](../.github/workflows/bac
 4. **Lo restaura de prueba** en un MySQL vacío que se crea solo para eso, y compara las filas de cada tabla con las del paso 1. El resultado queda en el resumen de la ejecución.
 5. **Lo guarda 30 días** como artifact: el `.sql.gz.gpg` (el backup) y el `.filas.tsv` (las filas de cada tabla).
 
-Está **programado cada hora** (en el minuto 17), pero **GitHub no lo garantiza**: demora o saltea ejecuciones programadas. Medido el 19/12/2026: la mitad de los backups salió más de 15 horas después del anterior, y el peor caso fue de 39 horas. Para hacer uno en el momento (por ejemplo, antes de una migración): GitHub → **Actions → Backup de la base → Run workflow**.
+**Cuándo corre:** lo **pide el cron de Railway**. El horario propio de GitHub (cada hora, en el minuto 17) no alcanzaba: GitHub demora o saltea ejecuciones programadas. Medido el 19/12/2026: la mitad de los backups salió más de 15 horas después del anterior, y el peor caso fue de 39 horas. Por eso las tareas frecuentes de Railway, que corren puntuales cada 10 minutos, se fijan cuándo fue el último backup y, si tiene más de una hora, lo piden con "Run workflow" por la API de GitHub ([`scripts/pedir-backup.php`](../scripts/pedir-backup.php)). Necesitan la variable `GITHUB_TOKEN_BACKUP` ([despliegue.md](despliegue.md), tareas programadas). El horario de GitHub queda como respaldo, por si Railway falla. Para hacer uno en el momento (por ejemplo, antes de una migración): GitHub → **Actions → Backup de la base → Run workflow**.
+
+| Quién lo dispara | Cada cuánto | Si falla |
+|---|---|---|
+| Cron `frecuentes` de Railway | Lo pide si el último tiene más de 55 minutos (revisa cada 10) | Si un backup falló, lo vuelve a pedir a la hora |
+| Horario de GitHub (respaldo) | "Cada hora", pero GitHub lo saltea seguido | — |
 
 **Nunca escribe en producción**: solo la lee.
 
