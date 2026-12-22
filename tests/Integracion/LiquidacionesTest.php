@@ -23,10 +23,10 @@ final class LiquidacionesTest extends CasoDeIntegracion
         $this->assertSame('425000.00', $liquidacion['importe_cobrado']);
         $this->assertSame('21.00', $liquidacion['porcentaje_iva']);
         $this->assertSame('73760.33', $liquidacion['importe_iva']);
-        $this->assertSame('351239.67', $liquidacion['base_comisiones']);
-        $this->assertSame('26342.98', $liquidacion['comision_plataforma']);
-        $this->assertSame('35123.97', $liquidacion['comision_administrador']);
-        $this->assertSame('363533.05', $liquidacion['importe_propietario']);
+        $this->assertSame('425000.00', $liquidacion['base_comisiones']);
+        $this->assertSame('31875.00', $liquidacion['comision_plataforma']);
+        $this->assertSame('42500.00', $liquidacion['comision_administrador']);
+        $this->assertSame('350625.00', $liquidacion['importe_propietario']);
         $this->assertNull($liquidacion['faltante']);
         $this->assertSame($escena['reserva'], $liquidacion['reserva']['id']);
         $this->assertSame(5, $liquidacion['reserva']['noches']);
@@ -154,8 +154,8 @@ final class LiquidacionesTest extends CasoDeIntegracion
         $this->assertSame(200, $respuesta->codigo);
         $comisiones = $respuesta->json()['comisiones'];
         $this->assertCount(1, $comisiones);
-        $this->assertSame('351239.67', $comisiones[0]['base_comisiones']);
-        $this->assertSame('35123.97', $comisiones[0]['comision']);
+        $this->assertSame('425000.00', $comisiones[0]['base_comisiones']);
+        $this->assertSame('42500.00', $comisiones[0]['comision']);
         $this->assertSame($escena['propietario']['nombre'], $comisiones[0]['propietario']);
         //su comisión la factura aparte: no ve el importe final del propietario
         $this->assertArrayNotHasKey('importe_propietario', $comisiones[0]);
@@ -189,9 +189,9 @@ final class LiquidacionesTest extends CasoDeIntegracion
         $this->assertSame($escena['cuit'], $comprobante['propietario']['cuit']);
         $this->assertSame('425000.00', $comprobante['importe_cobrado']);
         $this->assertSame('73760.33', $comprobante['importe_iva']);
-        $this->assertSame('26342.98', $comprobante['comision_plataforma']);
-        $this->assertSame('35123.97', $comprobante['comision_administrador']);
-        $this->assertSame('363533.05', $comprobante['importe_propietario']);
+        $this->assertSame('31875.00', $comprobante['comision_plataforma']);
+        $this->assertSame('42500.00', $comprobante['comision_administrador']);
+        $this->assertSame('350625.00', $comprobante['importe_propietario']);
         //el comprobante nombra al administrador, porque su comisión sale de esta liquidación
         $this->assertSame($escena['administrador']['nombre'], $comprobante['administrador']['nombre']);
         //y con el DNI que tiene cargado: sin CUIT, el comprobante lo identifica por el DNI (no "sin CUIT ni DNI")
@@ -219,7 +219,7 @@ final class LiquidacionesTest extends CasoDeIntegracion
         $this->assertSame(200, $respuesta->codigo);
         $comprobante = $respuesta->json()['comprobante'];
         $this->assertSame('administrador', $comprobante['para']);
-        $this->assertSame('35123.97', $comprobante['comision']);
+        $this->assertSame('42500.00', $comprobante['comision']);
         $this->assertSame('10.00', $comprobante['administrador']['porcentaje']);
         $this->assertSame($escena['administrador']['nombre'], $comprobante['administrador']['nombre']);
         //el administrador de la escena no cargó su CUIT: sin eso no puede facturar su comisión aparte (RF-19)
@@ -491,9 +491,9 @@ final class LiquidacionesTest extends CasoDeIntegracion
         $this->assertMatchesRegularExpression('/^0x[0-9a-f]{64}$/', $respuesta->json()['tx_hash']);
         $pagos = $this->pagosDeLiquidacion($escena['reserva']);
         $this->assertSame([
-            [$this->billeteraDe('propietarios', $escena['propietario']['id']), '363533.05', '3635330500000000'],
-            [$this->billeteraDe('administradores', $escena['administrador']['id']), '35123.97', '351239700000000'],
-            ['0x0000000000000000000000000000000000031337', '26342.98', '263429800000000'],//la plataforma (firmador simulado)
+            [$this->billeteraDe('propietarios', $escena['propietario']['id']), '350625.00', '3506250000000000'],
+            [$this->billeteraDe('administradores', $escena['administrador']['id']), '42500.00', '425000000000000'],
+            ['0x0000000000000000000000000000000000031337', '31875.00', '318750000000000'],//la plataforma (firmador simulado)
         ], array_map(fn ($p) => [$p['billetera'], $p['monto_pesos'], $p['monto_wei']], $pagos));
         $this->assertSame([$respuesta->json()['tx_hash']], array_values(array_unique(array_column($pagos, 'tx_hash'))));
         $this->assertSame(['confirmado'], array_values(array_unique(array_column($pagos, 'estado'))));
