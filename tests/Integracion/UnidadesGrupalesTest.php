@@ -127,6 +127,20 @@ final class UnidadesGrupalesTest extends CasoDeIntegracion
         $this->assertSame($escena['unidades'], array_column($grupales[0]['unidades'], 'id'));
     }
 
+    //Para el mapa: cada unidad de la grupal trae su precio y, si tiene punto cargado, su ubicación pública
+    public function testLaGrupalTraeElPrecioYLaUbicacionDeCadaUnidad(): void
+    {
+        $escena = $this->escena();
+        $this->crearGrupal($escena);
+        $this->pdo()->prepare("UPDATE unidades SET latitud = -40.81, longitud = -65.09, barrio = 'Centro' WHERE id = ?")->execute([$escena['unidades'][0]]);
+
+        $unidades = $this->buscar($escena, 10)->json()['grupales'][0]['unidades'];
+
+        $this->assertSame('210000.00', $unidades[0]['precio_total']);//3 noches × $70.000
+        $this->assertEquals(['latitud' => -40.81, 'longitud' => -65.09, 'barrio' => 'Centro', 'metros_playa' => null, 'metros_centro' => null], $unidades[0]['ubicacion']);
+        $this->assertArrayNotHasKey('ubicacion', $unidades[1]);//sin punto cargado no va al mapa
+    }
+
     //Para 3 personas alcanza una cabaña sola: aparecen las sueltas y no la grupal
     public function testParaPocasPersonasAparecenLasUnidadesSueltas(): void
     {

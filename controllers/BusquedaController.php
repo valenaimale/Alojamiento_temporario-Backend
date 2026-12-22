@@ -151,12 +151,15 @@ class BusquedaController
                 'noches'                => $armada['noches'],
                 'importe_sin_descuento' => $armada['importe_sin_descuento'],
                 'precio_total'          => $armada['precio_total'],
-                //las unidades que ofrece para estas fechas, para la tarjeta (nombre, lugar y foto de cada una)
+                //las unidades que ofrece para estas fechas, para la tarjeta (nombre, lugar y foto de cada una) y para el
+                //mapa: el punto público y el precio de cada unidad, así se ve un pin por cada una
                 'unidades'              => array_map(fn ($u) => [
                     'id'             => (int) $u['id'],
                     'nombre'         => $u['nombre'],
                     'capacidad'      => (int) $u['capacidad'],
                     'foto_principal' => $u['foto_principal'],
+                    'precio_total'   => $u['estadia']['precio_total'],
+                    ...($u['latitud'] === null ? [] : ['ubicacion' => Ubicacion::publica($u)]),
                 ], $armada['unidades']),
                 ...($distancia === null ? [] : ['distancia_metros' => $distancia]),
             ];

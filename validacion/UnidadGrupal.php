@@ -70,6 +70,7 @@ class UnidadGrupal
     {
         $consulta = Conexion::obtener()->prepare(
             "SELECT u.id, u.nombre, u.capacidad, u.estado_publicacion, u.disponible, u.localidad_id,
+                    u.latitud, u.longitud, u.barrio, u.metros_playa, u.metros_centro,
                     p.nombre AS propietario,
                     (SELECT f.url FROM fotos_unidad f WHERE f.unidad_id = u.id AND f.orden = 0) AS foto_principal
              FROM unidades_grupales g
