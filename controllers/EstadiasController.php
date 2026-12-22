@@ -43,11 +43,7 @@ class EstadiasController
         $pdo = Conexion::obtener();
         $pdo->beginTransaction();
         try {
-            $permiso = match ($rol) {
-                'operador' => 'u.operador_id = ?',
-                'propietario' => 'u.propietario_id = ?',
-                'administrador' => 'EXISTS (SELECT 1 FROM administraciones a WHERE a.unidad_id = u.id AND a.administrador_id = ?)',
-            };
+            $permiso = self::condicionDeUnidad($rol);
             $q = $pdo->prepare("SELECT r.*, u.hora_check_in FROM reservas r JOIN unidades u ON u.id = r.unidad_id WHERE r.id = ? AND $permiso FOR UPDATE");
             $q->execute([$id, $_SESSION['usuario']['id']]);
             $reserva = $q->fetch();
@@ -79,6 +75,17 @@ class EstadiasController
                 Respuesta::error($sinDato ? 'No se pudo verificar el saldo de esta reserva. Consultá al administrador.' : 'Falta pagar el saldo', 409,
                     ['codigo' => $sinDato ? 'SALDO_NO_INFORMADO' : 'SALDO_PENDIENTE']);
                 return;
+            }
+            // El libro de huéspedes es obligatorio: sin al menos el titular cargado no se registra el ingreso.
+            // Se cuenta bajo el bloqueo de la reserva, el mismo que toma el libro al guardarse.
+            if ($tipo === 'ingreso') {
+                $q = $pdo->prepare('SELECT COUNT(*) FROM huespedes_reserva WHERE reserva_id = ?');
+                $q->execute([$id]);
+                if ((int) $q->fetchColumn() === 0) {
+                    $pdo->rollBack();
+                    Respuesta::error('Cargá los huéspedes en el libro antes de registrar el ingreso', 409, ['codigo' => 'LIBRO_SIN_HUESPEDES']);
+                    return;
+                }
             }
             if ($tipo === 'ingreso') {
                 // La fecha enviada por el dispositivo no permite eludir un plazo ya vencido.
@@ -125,6 +132,19 @@ class EstadiasController
             if ($pdo->inTransaction()) $pdo->rollBack();
             throw $e;
         }
+    }
+
+    //La condición SQL (sobre la unidad "u", con un ? para el id del usuario) de las unidades en las que cada rol
+    //recibe huéspedes: el operador las asignadas, el propietario las suyas y el administrador las que administra.
+    //Devuelve null para los demás roles. La usan la agenda, el registro de movimientos y el libro de huéspedes.
+    public static function condicionDeUnidad(string $rol): ?string
+    {
+        return match ($rol) {
+            'operador' => 'u.operador_id = ?',
+            'propietario' => 'u.propietario_id = ?',
+            'administrador' => 'EXISTS (SELECT 1 FROM administraciones a WHERE a.unidad_id = u.id AND a.administrador_id = ?)',
+            default => null,
+        };
     }
 
     public static function datos(?array $fila): ?array
