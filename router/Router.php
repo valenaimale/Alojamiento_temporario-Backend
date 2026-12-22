@@ -31,6 +31,12 @@ class Router {
         $objController->$action();
     }
 
+    //Si la ruta existe ("GET@/buscar"). La usa la medición de los pedidos para no crear una serie por cada ruta inventada
+    public function existe(string $clavemethodmaspath): bool
+    {
+        return array_key_exists($clavemethodmaspath, $this->routes);
+    }
+
     //Devuelve [controlador, método] de una ruta, o lanza RouteNotFoundException si no existe
     public function getController($clavemethodmaspath){
         if(!array_key_exists($clavemethodmaspath, $this->routes)){
@@ -109,6 +115,7 @@ class Router {
 
         // ---------- Tarea 3: sesiones escalables ----------
         $this->register('GET@/estado', 'EstadoController@estado');
+        $this->register('GET@/metricas', 'MetricasController@metricas');//para Prometheus / Grafana Cloud, con token
         // ---------- fin Tarea 3 ----------
 
         // ---------- Tarea 4: OAuth ----------
