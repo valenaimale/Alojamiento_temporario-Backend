@@ -8,11 +8,12 @@ use App\Database\Conexion;
 //El reparto del dinero de una estadía: cuánto le queda al propietario, cuánto cobra la plataforma
 //y cuánto el administrador (RF-09, RF-13 y RF-19).
 //
-//Las dos reglas son del contador:
-//  - RN-24: si el propietario discrimina IVA, las comisiones se calculan sobre el NETO sin IVA
-//    (el IVA del 21 % viene incluido en el precio que pagó el huésped); si no lo discrimina,
-//    se calculan sobre el total. El IVA se lo queda el propietario, que es quien lo tiene que pagar.
-//  - RN-25: el comprobante no tiene valor fiscal. El administrador factura su comisión aparte.
+//Las reglas:
+//  - RN-24 (cambiada por el grupo el 22/12/2026): las comisiones de la plataforma y del administrador se calculan
+//    siempre sobre el TOTAL cobrado al huésped, discrimine IVA el propietario o no. El IVA (el 21 % incluido en el
+//    precio) es un dato para el propietario, que es quien lo paga: sale de su parte y no achica las comisiones.
+//    Antes, con IVA discriminado, la base era el neto sin IVA; las liquidaciones viejas conservan esa base.
+//  - RN-25 (del contador): el comprobante no tiene valor fiscal. El administrador factura su comisión aparte.
 //
 //Los importes se calculan en CENTAVOS ENTEROS, nunca en coma flotante: 0,1 + 0,2 no da 0,3 en un float, y acá
 //los importes tienen que cerrar al centavo (RNF-22). Los porcentajes se tratan igual, en centésimas de punto:
@@ -207,9 +208,9 @@ class Liquidacion
     //$porcentajeAdministrador en null = unidad de autogestión, sin comisión de administrador.
     //Devuelve todos los importes como texto con dos decimales, listos para guardar.
     //
-    //Ejemplo del comprobante que pidió el contador: $425.000 cobrados a una propietaria que discrimina IVA,
-    //con el 7,5 % de la plataforma y el 10 % del administrador, dan $73.760,33 de IVA, $351.239,67 de base,
-    //$26.342,98 y $35.123,97 de comisiones, y $363.533,05 para la propietaria.
+    //Ejemplo: $425.000 cobrados a una propietaria que discrimina IVA, con el 7,5 % de la plataforma y el 10 % del
+    //administrador, dan $425.000 de base, $31.875 y $42.500 de comisiones y $350.625 para la propietaria, que
+    //incluyen los $73.760,33 de IVA que ella tiene que pagar.
     public static function calcular(
         string $importeCobrado,
         bool $cobraIva,
@@ -219,12 +220,13 @@ class Liquidacion
     ): array {
         $cobrado = self::aCentesimas($importeCobrado);
 
-        //El IVA viene incluido en el precio: el neto es el total dividido 1,21 (con el IVA al 21 %).
-        //El IVA se calcula por resta, así base + IVA siempre da exactamente el total cobrado.
-        $base = $cobraIva
+        //El IVA viene incluido en el precio: el neto es el total dividido 1,21 (con el IVA al 21 %), y el IVA se
+        //calcula por resta. Es solo informativo para el propietario: las comisiones van sobre el total (RN-24).
+        $neto = $cobraIva
             ? self::dividir($cobrado * 10000, 10000 + self::aCentesimas($porcentajeIva))
             : $cobrado;
-        $iva = $cobrado - $base;
+        $iva = $cobrado - $neto;
+        $base = $cobrado;
 
         $comisionPlataforma = self::dividir($base * self::aCentesimas($porcentajePlataforma), 10000);
         $comisionAdministrador = $porcentajeAdministrador === null

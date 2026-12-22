@@ -9,7 +9,7 @@ use PHPUnit\Framework\TestCase;
 //La cuenta de una liquidación: IVA, base de comisiones, comisión de la plataforma, comisión del administrador
 //e importe del propietario (RN-24, RN-25). Solo Liquidacion::calcular() y Liquidacion::faltante():
 //no usan la base, así que se prueban sin servidor.
-//Los dos primeros casos son los números del comprobante que armó el contador, con $425.000 cobrados:
+//Los dos primeros casos parten del comprobante que armó el contador, con $425.000 cobrados (con la RN-24 de hoy):
 //tienen que salir exactos al centavo (RNF-22).
 final class LiquidacionTest extends TestCase
 {
@@ -22,13 +22,13 @@ final class LiquidacionTest extends TestCase
         $this->assertSame([
             'importe_cobrado'                   => '425000.00',
             'porcentaje_iva'                    => '21',
-            'importe_iva'                       => '73760.33',   //el 21 % incluido en el precio
-            'base_comisiones'                   => '351239.67',  //el neto sin IVA
+            'importe_iva'                       => '73760.33',   //el 21 % incluido en el precio: lo paga la propietaria
+            'base_comisiones'                   => '425000.00',  //el total: el IVA no achica las comisiones (RN-24)
             'porcentaje_comision_plataforma'    => '7.5',
-            'comision_plataforma'               => '26342.98',
+            'comision_plataforma'               => '31875.00',
             'porcentaje_comision_administrador' => '10',
-            'comision_administrador'            => '35123.97',
-            'importe_propietario'               => '363533.05',
+            'comision_administrador'            => '42500.00',
+            'importe_propietario'               => '350625.00',
         ], Liquidacion::calcular('425000.00', true, self::IVA, self::PLATAFORMA, '10'));
     }
 
@@ -59,17 +59,14 @@ final class LiquidacionTest extends TestCase
         $this->assertSame('277500.00', $reparto['importe_propietario']);
     }
 
-    //La base más el IVA tienen que dar siempre el total cobrado, sin un centavo de más ni de menos:
-    //es lo que la base garantiza con el CHECK chk_liquidaciones_iva
+    //La base de las comisiones es siempre el total cobrado, y el IVA nunca pasa del total (CHECK chk_liquidaciones_iva)
     #[DataProvider('importes')]
-    public function testLaBaseMasElIvaDanElTotalCobrado(string $cobrado): void
+    public function testLaBaseEsElTotalCobradoYElIvaNoLoSupera(string $cobrado): void
     {
         $reparto = Liquidacion::calcular($cobrado, true, self::IVA, self::PLATAFORMA, '15');
 
-        $this->assertSame(
-            $this->centavos($cobrado),
-            $this->centavos($reparto['base_comisiones']) + $this->centavos($reparto['importe_iva'])
-        );
+        $this->assertSame($this->centavos($cobrado), $this->centavos($reparto['base_comisiones']));
+        $this->assertLessThanOrEqual($this->centavos($cobrado), $this->centavos($reparto['importe_iva']));
     }
 
     //Y el propietario tiene que recibir exactamente lo cobrado menos las dos comisiones:
@@ -106,11 +103,11 @@ final class LiquidacionTest extends TestCase
     {
         $reparto = Liquidacion::calcular('1.00', true, self::IVA, self::PLATAFORMA, '10');
 
-        $this->assertSame('0.83', $reparto['base_comisiones']);   //1 / 1,21 = 0,8264…
-        $this->assertSame('0.17', $reparto['importe_iva']);
-        $this->assertSame('0.06', $reparto['comision_plataforma']);     //0,83 × 7,5 % = 0,06225
-        $this->assertSame('0.08', $reparto['comision_administrador']);  //0,83 × 10 % = 0,083
-        $this->assertSame('0.86', $reparto['importe_propietario']);
+        $this->assertSame('1.00', $reparto['base_comisiones']);
+        $this->assertSame('0.17', $reparto['importe_iva']);             //1 − 1 / 1,21 = 0,1735…
+        $this->assertSame('0.08', $reparto['comision_plataforma']);     //1 × 7,5 % = 0,075
+        $this->assertSame('0.10', $reparto['comision_administrador']);  //1 × 10 %
+        $this->assertSame('0.82', $reparto['importe_propietario']);
     }
 
     //Nada cobrado: todo queda en cero y no se rompe
@@ -131,9 +128,9 @@ final class LiquidacionTest extends TestCase
         $reparto = Liquidacion::calcular('110000.00', true, '10', '7.5', null);
 
         $this->assertSame('10', $reparto['porcentaje_iva']);
-        $this->assertSame('100000.00', $reparto['base_comisiones']);
+        $this->assertSame('110000.00', $reparto['base_comisiones']);
         $this->assertSame('10000.00', $reparto['importe_iva']);
-        $this->assertSame('7500.00', $reparto['comision_plataforma']);
+        $this->assertSame('8250.00', $reparto['comision_plataforma']);
     }
 
     //El faltante es el motivo por el que una liquidación queda retenida por deuda (RN-16)

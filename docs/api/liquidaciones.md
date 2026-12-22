@@ -6,22 +6,22 @@ El reparto del dinero de cada estadía: lo que le queda al propietario, la comis
 
 Todo está en `validacion/Liquidacion.php`, en un solo método que no toca la base (`Liquidacion::calcular`), así que se puede probar sin servidor: `tests/Unitarios/LiquidacionTest.php`.
 
-La regla es **RN-24**, que vino del contador: si el propietario **discrimina IVA**, las comisiones se calculan sobre el **neto sin IVA** (el 21 % viene incluido en el precio que pagó el huésped); si **no** lo discrimina, se calculan sobre el **total**. El IVA se lo queda el propietario, que es quien lo tiene que pagar.
+La regla es **RN-24**. **El 22/12/2026 el grupo la cambió:** las comisiones de la plataforma y del administrador se calculan **siempre sobre el total cobrado** al huésped, discrimine IVA el propietario o no. El IVA (el 21 % incluido en el precio) es un **dato para el propietario**, que es quien lo paga: sale de su parte y no achica las comisiones. La regla original del contador calculaba las comisiones sobre el neto sin IVA; las liquidaciones generadas antes del cambio conservan esa base.
 
 Con $425.000 cobrados, el 7,5 % de la plataforma y el 10 % del administrador:
 
 | Concepto | Discrimina IVA | No discrimina |
 |---|---|---|
 | Importe cobrado al huésped | $425.000,00 | $425.000,00 |
-| IVA incluido (21 %) | $73.760,33 | — |
-| Base de comisiones | $351.239,67 | $425.000,00 |
-| Comisión de la plataforma (7,5 %) | −$26.342,98 | −$31.875,00 |
-| Comisión del administrador (10 %) | −$35.123,97 | −$42.500,00 |
-| **Importe para el propietario** | **$363.533,05** | **$350.625,00** |
+| Base de comisiones (el total) | $425.000,00 | $425.000,00 |
+| Comisión de la plataforma (7,5 %) | −$31.875,00 | −$31.875,00 |
+| Comisión del administrador (10 %) | −$42.500,00 | −$42.500,00 |
+| **Importe para el propietario** | **$350.625,00** | **$350.625,00** |
+| IVA incluido en su importe (21 %), lo paga él | $73.760,33 | — |
 
 Los importes se calculan **en centavos enteros**, nunca en coma flotante, porque tienen que cerrar al centavo (RNF-22). Los porcentajes se tratan igual, en centésimas de punto: el 7,5 % es 750. Los dos invariantes los garantiza además la base con un `CHECK`:
 
-- `base_comisiones + importe_iva = importe_cobrado`
+- `base_comisiones <= importe_cobrado` e `importe_iva <= importe_cobrado` (antes del 22/12 era `base_comisiones + importe_iva = importe_cobrado`; lo cambió la migración `20261222200000_comisiones_sobre_el_total.php`)
 - `importe_propietario = importe_cobrado - comision_plataforma - comision_administrador`
 
 El IVA y la comisión de la plataforma salen de `parametros` (`iva` = 21, `comision_plataforma` = 7.5); el porcentaje del administrador, de `administraciones`. Los tres se **copian** a la liquidación: si Cacho renegocia su comisión el mes que viene, o si cambia la tasa de IVA, las liquidaciones ya hechas no se mueven, igual que las reservas copian el precio y la política. `porcentaje_iva` queda en `0` si el propietario no discrimina IVA: no hay tasa que mostrar en el comprobante.
