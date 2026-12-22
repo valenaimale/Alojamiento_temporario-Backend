@@ -174,7 +174,7 @@ Los archivos están en el repo:
 
 Al pasar a Redis, las sesiones que estaban en archivos se pierden una vez: los usuarios vuelven a iniciar sesión. Desde ahí, **un despliegue nuevo ya no cierra las sesiones**, porque no viven en el contenedor.
 
-Las réplicas además ayudan con la carga: cada una corre `php -S`, que atiende de a una petición por vez; con dos, se atienden dos a la vez.
+Las réplicas además ayudan con la carga: cada una corre `php -S`, que por defecto atiende de a una petición por vez; con dos, se atienden dos a la vez. En producción, cada réplica atiende varias con la variable `PHP_CLI_SERVER_WORKERS` ([despliegue.md](despliegue.md)).
 
 **El front: Vercel.** No tiene réplicas configuradas por nosotros: Vercel no ofrece elegir una cantidad de réplicas para un sitio estático. Lo que hace es copiar los archivos del front a su red de servidores (CDN) y servirlos desde el más cercano a cada usuario: si uno falla, responde otro. El front no tiene estado propio (no guarda sesiones ni datos), así que cualquier copia sirve igual.
 

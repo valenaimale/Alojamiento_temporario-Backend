@@ -60,7 +60,7 @@ El orden importa: cada pieza necesita la dirección de la anterior.
 
 ### 1. Base de datos (Aiven)
 
-1. Crear el servicio MySQL con el plan **Free** (1 GB de almacenamiento). **Verificar que el plan diga 1 GB**: Aiven ofrece primero planes pagos que consumen créditos de prueba y se apagan a los 30 días.
+1. Crear el servicio MySQL. El que usamos hoy tiene **8 GB** de disco (es el valor de `DB_CAPACIDAD_GB`) y acepta **46 conexiones** a la vez (`SHOW VARIABLES LIKE 'max_connections'`).
 2. En la sección de bases de datos del servicio, crear la base **`alojamiento`**.
 3. En "Información de conexión", descargar el **CA certificate** y guardarlo como `certificados/aiven-ca.pem` en este repo (se commitea).
 4. Crear las tablas desde la máquina de un integrante. En `phinx.php`, completar el entorno `production` con los datos de Aiven:
@@ -110,7 +110,8 @@ El orden importa: cada pieza necesita la dirección de la anterior.
    | `CLOUDINARY_API_KEY` | La clave de la API de Cloudinary (Settings → API Keys). Firma las subidas de fotos |
    | `CLOUDINARY_API_SECRET` | El secreto de esa clave. **Solo acá**: nunca en el repo ni en el front |
    | `METRICAS_TOKEN` | El token con el que Grafana Cloud lee `/metricas` (`openssl rand -hex 24`). Sin esta variable, la ruta no existe ([observabilidad.md](observabilidad.md), sección 6) |
-   | `DB_CAPACIDAD_GB` | El disco del plan de Aiven, en GB: contra esto se calcula el porcentaje usado |
+   | `DB_CAPACIDAD_GB` | El disco del plan de Aiven, en GB: contra esto se calcula el porcentaje usado. Hoy, `8` |
+   | `PHP_CLI_SERVER_WORKERS` | `8`: cuántos pedidos atiende a la vez cada réplica. Con 2 réplicas son hasta 16 conexiones a MySQL, y hasta 32 mientras un despliegue tiene las réplicas viejas y las nuevas: entra en las 46 que acepta Aiven, con margen para los crons |
 
    `PORT` **no** se carga: la define Railway sola.
 3. En **Settings → Networking → Generate Domain**, generar la URL pública (algo como `alojamiento-backend.up.railway.app`).
@@ -293,5 +294,5 @@ Usa los mismos secretos `DB_*` y el certificado TLS que el backup de Aiven; no h
 ## Limitaciones conocidas
 
 - **Sesiones:** el back corre con 2 réplicas y las sesiones en un Redis de Railway (`SESIONES_DRIVER=redis` y `REDIS_URL`; los pasos están en [escalado-horizontal.md](escalado-horizontal.md), "En producción"). El Redis es uno solo: si se cae, nadie puede iniciar sesión hasta que vuelva.
-- **`php -S`** es un servidor de desarrollo, que atiende de a una petición por vez. Alcanza para la entrega; para tráfico real se usaría Nginx con PHP-FPM.
+- **`php -S`** es un servidor de desarrollo. Por defecto atiende de a una petición por vez; en producción, con `PHP_CLI_SERVER_WORKERS`, cada réplica atiende varias. Alcanza para la entrega; para tráfico real se usaría Nginx con PHP-FPM.
 - **El plan gratis de Aiven** se apaga por inactividad, no tiene alta disponibilidad, y está pensado para pruebas.
