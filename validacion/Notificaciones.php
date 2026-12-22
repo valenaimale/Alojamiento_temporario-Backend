@@ -90,8 +90,15 @@ class Notificaciones
                     ...$alDuenio("El huésped no se presentó en $unidad", "$fechas La reserva quedó como no presentada."),
                 ];
             case 'reserva.recordatorio_saldo':
-                return [['huesped', "Pagá el saldo de tu reserva en $unidad",
-                    'Tenés hasta el ' . self::dia($detalle['limite']) . ' para pagar ' . self::pesos($detalle['debe']) . '. Si no, la reserva se cancela sola.']];
+                //en una grupal nombra todas las unidades; el mismo día del límite, avisa que es el último
+                $dondeSaldo = $detalle['unidades'] ?? $unidad;
+                $seCancela = empty($detalle['grupal']) ? 'la reserva se cancela sola' : 'se cancelan solas todas las unidades';
+                if (!empty($detalle['vence_hoy'])) {
+                    return [['huesped', "Hoy es el último día para pagar el saldo de tu reserva en $dondeSaldo",
+                        'Pagá ' . self::pesos($detalle['debe']) . ' antes de que termine el día. Si no, mañana ' . $seCancela . '.']];
+                }
+                return [['huesped', "Pagá el saldo de tu reserva en $dondeSaldo",
+                    'Tenés hasta el ' . self::dia($detalle['limite']) . ' para pagar ' . self::pesos($detalle['debe']) . '. Si no, ' . $seCancela . '.']];
             case 'devolucion.confirmada':
                 $monto = isset($detalle['monto_pesos']) ? self::pesos($detalle['monto_pesos']) : 'la devolución';
                 return [['huesped', "Te devolvimos $monto", "La devolución de tu reserva en $unidad ya está en tu billetera."]];
