@@ -151,6 +151,13 @@ abstract class CasoDeIntegracion extends TestCase
             ->execute([$unidadId, $administradorId, $porcentajeComision]);
     }
 
+    //Carga al titular en el libro de huéspedes de la reserva, directo en la base: el ingreso lo exige.
+    protected function cargarTitularEnLibroEnBase(int $reservaId): void
+    {
+        $this->pdo()->prepare("INSERT INTO huespedes_reserva (reserva_id, orden, es_titular, nombre, tipo_documento, documento, nacionalidad, fecha_nacimiento, domicilio) VALUES (?, 0, 1, 'Titular de prueba', 'DNI', '99000001', 'Argentina', '1990-01-01', 'Calle de prueba 123')")
+            ->execute([$reservaId]);
+    }
+
     //El mismo precio para cada noche del rango (las dos fechas incluidas), vigente desde ayer (en UTC, como el backend).
     //Desde ayer y no desde ahora: si un test lo cambia por la API en el mismo segundo, chocaría con la clave primaria.
     protected function cargarPreciosEnBase(int $unidadId, string $desde, string $hasta, float $precio, int $usuarioId): void

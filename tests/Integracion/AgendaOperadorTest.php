@@ -2,7 +2,8 @@
 
 namespace Tests\Integracion;
 
-//La agenda del operador (RF-10): GET /operador/agenda. Las reservas en curso y próximas de sus unidades, sin montos (RN-19).
+//La agenda de estadías (RF-10): GET /operador/agenda. Las reservas en curso y próximas de las unidades de quien recibe
+//(operador, propietario o administrador), sin montos (RN-19).
 final class AgendaOperadorTest extends CasoDeIntegracion
 {
     //Una unidad con ese operador asignado (o sin operador, con null). Devuelve su id.
@@ -52,7 +53,8 @@ final class AgendaOperadorTest extends CasoDeIntegracion
             'noches' => 3, 'personas' => 3, 'huesped' => 'Juan',
             'egreso_original' => $this->fecha('+13 days'), 'extensiones' => [],
             'limite_ingreso' => $this->fecha('+11 days') . 'T17:00:00Z',
-            'estadia' => null, 'saldo_pagado' => false, 'puede_registrar_ingreso' => false, 'puede_registrar_egreso' => false,
+            'estadia' => null, 'saldo_pagado' => false, 'huespedes_cargados' => 0, 'puede_cargar_huespedes' => false,
+            'puede_registrar_ingreso' => false, 'puede_registrar_egreso' => false,
             'unidad' => ['id' => $suya, 'nombre' => 'Casa del Bosque', 'hora_check_in' => '14:00', 'hora_check_out' => '10:00',
                          'direccion' => 'Los Alerces 450', 'localidad' => 'Las Grutas', 'provincia' => 'Río Negro'],
         ], $reservas[1]);
@@ -71,6 +73,7 @@ final class AgendaOperadorTest extends CasoDeIntegracion
         $noShow = $this->reservaEnBase($unidad, $huesped, $this->fecha(), $this->fecha('+3 days'), 'no_show');
         $this->pdo()->exec("UPDATE reservas SET monto_faltante = 0 WHERE id IN ($vigente, $vencida)");
         $this->pdo()->exec("UPDATE reservas SET monto_faltante = 100 WHERE id = $impaga");
+        foreach ([$vigente, $vencida, $impaga] as $id) $this->cargarTitularEnLibroEnBase($id);
         $r = $this->iniciarSesion($operador['mail'])->get('/operador/agenda');
         $this->assertSame(200, $r->codigo, $r->cuerpo);
         $reservas = array_column($r->json()['reservas'], null, 'id');
@@ -94,17 +97,39 @@ final class AgendaOperadorTest extends CasoDeIntegracion
         $this->assertSame(['reservas' => []], $this->iniciarSesion($operador['mail'])->get('/operador/agenda')->json());
     }
 
-    //Solo para operadores: sin sesión 401; huésped, propietario y administrador 403
-    public function testSoloParaOperadores(): void
+    //Para quienes reciben: sin sesión 401; huésped y backoffice 403
+    public function testSoloParaQuienesRecibenHuespedes(): void
     {
         $this->assertSame(401, $this->cliente()->get('/operador/agenda')->codigo);
-        $usuarios = [
-            'un huésped'       => $this->crearUsuarioEnBase('huesped'),
-            'un propietario'   => $this->crearPropietarioEnBase(),
-            'un administrador' => $this->crearAdministradorEnBase(),
-        ];
-        foreach ($usuarios as $quien => $usuario) {
-            $this->assertSame(403, $this->iniciarSesion($usuario['mail'])->get('/operador/agenda')->codigo, $quien);
+        foreach (['huesped', 'backoffice'] as $rol) {
+            $this->assertSame(403, $this->iniciarSesion($this->crearUsuarioEnBase($rol)['mail'])->get('/operador/agenda')->codigo, $rol);
         }
+    }
+
+    //El propietario ve las reservas de sus unidades y el administrador las de las que administra, haya operador o no.
+    //Sin un huésped en el libro no se habilita el ingreso; con el titular cargado, sí.
+    public function testPropietarioYAdministradorVenSuAgendaYElIngresoPideElLibro(): void
+    {
+        $propietario = $this->crearPropietarioEnBase();
+        $admin = $this->crearAdministradorEnBase();
+        $unidad = $this->crearUnidadEnBase($propietario['id']);//sin operador
+        $this->asignarAdministradorEnBase($unidad, $admin['id']);
+        $reserva = $this->reservaEnBase($unidad, $this->crearUsuarioEnBase('huesped')['id'], $this->fecha(), $this->fecha('+2 days'), 'confirmada');
+        $this->pdo()->exec("UPDATE reservas SET monto_faltante = 0 WHERE id = $reserva");
+        $this->reservaEnBase($this->unidadConOperador(null), $this->crearUsuarioEnBase('huesped')['id'], $this->fecha(), $this->fecha('+2 days'), 'confirmada');//de otro
+
+        foreach ([$propietario, $admin] as $usuario) {
+            $c = $this->iniciarSesion($usuario['mail']);
+            $reservas = $c->get('/operador/agenda')->json()['reservas'];
+            $this->assertSame([$reserva], array_column($reservas, 'id'));
+            $this->assertSame(0, $reservas[0]['huespedes_cargados']);
+            $this->assertTrue($reservas[0]['puede_cargar_huespedes']);
+            $this->assertFalse($reservas[0]['puede_registrar_ingreso']);
+        }
+        $this->cargarTitularEnLibroEnBase($reserva);
+        $reservas = $this->iniciarSesion($admin['mail'])->get('/operador/agenda')->json()['reservas'];
+        $this->assertSame(1, $reservas[0]['huespedes_cargados']);
+        $this->assertTrue($reservas[0]['puede_registrar_ingreso']);
+        $this->assertSame(['reservas' => []], $this->iniciarSesion($this->crearPropietarioEnBase()['mail'])->get('/operador/agenda')->json());
     }
 }

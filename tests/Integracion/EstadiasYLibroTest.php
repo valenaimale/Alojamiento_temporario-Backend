@@ -3,7 +3,8 @@ namespace Tests\Integracion;
 
 final class EstadiasYLibroTest extends CasoDeIntegracion
 {
-    private function escenario(string $ingreso = 'today', string $estado = 'confirmada'): array
+    //Una reserva con operador, propietario y administrador. Con $conLibro, el titular ya está en el libro (el ingreso lo exige).
+    private function escenario(string $ingreso = 'today', string $estado = 'confirmada', bool $conLibro = true): array
     {
         $operador = $this->crearUsuarioEnBase('operador');
         $titular = $this->crearUsuarioEnBase('huesped');
@@ -14,6 +15,7 @@ final class EstadiasYLibroTest extends CasoDeIntegracion
         $this->pdo()->prepare("INSERT INTO reservas (unidad_id, huesped_id, fecha_ingreso, fecha_egreso, cantidad_personas, estado, importe_total, porcentaje_sena, importe_sena, monto_faltante, retencion_mas_de_30, retencion_de_15_a_30, retencion_menos_de_15, politica_aceptada_en, no_show_en) VALUES (?, ?, ?, ?, 2, ?, 240000, 20, 48000, 0, 30, 50, 70, UTC_TIMESTAMP(), ?)")
             ->execute([$unidad, $titular['id'], $this->fecha($ingreso), $this->fecha('+10 days'), $estado, $estado === 'no_show' ? (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y-m-d H:i:s') : null]);
         $reserva = (int) $this->pdo()->lastInsertId();
+        if ($conLibro) $this->cargarTitularEnLibroEnBase($reserva);
         return compact('operador', 'titular', 'propietario', 'admin', 'unidad', 'reserva');
     }
 
@@ -200,6 +202,7 @@ final class EstadiasYLibroTest extends CasoDeIntegracion
         } finally {
             // La base se comparte con otros tests; estos vínculos pertenecen solo a este escenario.
             $this->pdo()->prepare('DELETE FROM estadias WHERE reserva_id = ?')->execute([$s['reserva']]);
+            $this->pdo()->prepare('DELETE FROM huespedes_reserva WHERE reserva_id = ?')->execute([$s['reserva']]);
             foreach ($extensiones as $id) {
                 $this->pdo()->prepare('DELETE FROM reservas WHERE id = ?')->execute([$id]);
             }
@@ -253,9 +256,10 @@ final class EstadiasYLibroTest extends CasoDeIntegracion
         $this->assertSame('14:00', $unidad['hora_check_in']);//cambiar uno no toca el otro
     }
 
+    //Lo carga quien recibe (acá el operador) el día del ingreso: parcial, completo y con control de versión
     public function testLibroSeGuardaParcialYCompletoConControlDeVersion(): void
     {
-        $s = $this->escenario('+2 days'); $c = $this->iniciarSesion($s['titular']['mail']);
+        $s = $this->escenario('today', 'confirmada', false); $c = $this->iniciarSesion($s['operador']['mail']);
         $d = ['reserva_id' => $s['reserva'], 'version' => 0, 'huespedes' => [$this->persona()]];
         $r = $c->post('/reservas/huespedes', $d); $this->assertSame(200, $r->codigo, $r->cuerpo);
         $this->assertFalse($r->json()['completo']);
@@ -265,42 +269,51 @@ final class EstadiasYLibroTest extends CasoDeIntegracion
         $this->assertTrue($r->json()['completo']);
         $libro = $c->get('/reservas/huespedes', ['reserva_id' => $s['reserva']])->json();
         $this->assertTrue($libro['reserva']['puede_editar']);
+        $this->assertFalse($libro['reserva']['puede_exportar']);
         $this->assertSame('99000091', $libro['huespedes'][0]['documento']);
         $this->assertTrue($libro['huespedes'][0]['es_titular']);
         $this->assertFalse($libro['huespedes'][1]['es_titular']);
         $this->assertSame(2, $libro['reserva']['version']);
     }
 
-    public function testLibroPrivadoSoloTitularEscribeYRelacionadosLeenExportan(): void
+    //El titular solo lo consulta; operador, propietario y administrador lo cargan; solo los dos últimos lo exportan
+    public function testLibroLoCarganQuienesRecibenYElTitularSoloLoConsulta(): void
     {
-        $s = $this->escenario('+2 days');
+        $s = $this->escenario('today', 'confirmada', false);
         $d = ['reserva_id' => $s['reserva'], 'version' => 0, 'huespedes' => [$this->persona(['nombre' => '=SUM(1;2)'])]];
-        $this->assertSame(200, $this->iniciarSesion($s['titular']['mail'])->post('/reservas/huespedes', $d)->codigo);
+        $titular = $this->iniciarSesion($s['titular']['mail']);
+        $this->assertSame(403, $titular->post('/reservas/huespedes', $d)->codigo);
+        $this->assertFalse($titular->get('/reservas/huespedes', ['reserva_id' => $s['reserva']])->json()['reserva']['puede_editar']);
+        $operador = $this->iniciarSesion($s['operador']['mail']);
+        $this->assertSame(200, $operador->post('/reservas/huespedes', $d)->codigo);
+        $this->assertSame(404, $operador->get('/reservas/huespedes/exportar', ['reserva_id' => $s['reserva']])->codigo);
         foreach (['propietario', 'admin'] as $rol) {
             $c = $this->iniciarSesion($s[$rol]['mail']);
             $r = $c->get('/reservas/huespedes', ['reserva_id' => $s['reserva']]);
             $this->assertSame(200, $r->codigo, $r->cuerpo);
-            $this->assertFalse($r->json()['reserva']['puede_editar']);
-            $this->assertContains($c->post('/reservas/huespedes', $d)->codigo, [403, 404]);
+            $this->assertTrue($r->json()['reserva']['puede_editar']);
+            $d['version'] = $r->json()['reserva']['version'];
+            $this->assertSame(200, $c->post('/reservas/huespedes', $d)->codigo);
             $csv = $c->get('/reservas/huespedes/exportar', ['reserva_id' => $s['reserva']]);
             $this->assertSame(200, $csv->codigo);
             $this->assertStringContainsString("'=SUM(1;2)", $csv->cuerpo);
-            $lista = $c->get('/unidades/libro', ['unidad_id' => $s['unidad'], 'mes' => substr($this->fecha('+2 days'), 0, 7)]);
+            $lista = $c->get('/unidades/libro', ['unidad_id' => $s['unidad'], 'mes' => substr($this->fecha(), 0, 7)]);
             $this->assertSame(200, $lista->codigo, $lista->cuerpo);
             $this->assertSame(1, $lista->json()['reservas'][0]['cargados']);
         }
-        foreach ([$s['operador'], $this->crearUsuarioEnBase('huesped'), $this->crearAdministradorEnBase(), $this->crearPropietarioEnBase(), $this->crearUsuarioEnBase('backoffice')] as $u) {
+        foreach ([$this->crearUsuarioEnBase('operador'), $this->crearUsuarioEnBase('huesped'), $this->crearAdministradorEnBase(), $this->crearPropietarioEnBase(), $this->crearUsuarioEnBase('backoffice')] as $u) {
             $c = $this->iniciarSesion($u['mail']);
             foreach (['/reservas/huespedes', '/reservas/huespedes/exportar'] as $ruta) $this->assertSame(404, $c->get($ruta, ['reserva_id' => $s['reserva']])->codigo);
-            $this->assertContains($c->get('/unidades/libro', ['unidad_id' => $s['unidad'], 'mes' => substr($this->fecha('+2 days'), 0, 7)])->codigo, [403, 404]);
+            $this->assertContains($c->post('/reservas/huespedes', $d)->codigo, [403, 404]);
         }
         $this->pdo()->prepare('DELETE FROM administraciones WHERE unidad_id = ?')->execute([$s['unidad']]);
         $this->assertSame(404, $this->iniciarSesion($s['admin']['mail'])->get('/reservas/huespedes', ['reserva_id' => $s['reserva']])->codigo);
     }
 
-    public function testLibroRechazaDatosInvalidosSinBorrarLoGuardado(): void
+    //Datos inválidos no borran lo guardado; antes del día de ingreso y después del egreso no se puede cargar
+    public function testLibroRechazaDatosInvalidosYFueraDeLaEstadia(): void
     {
-        $s = $this->escenario('+2 days'); $c = $this->iniciarSesion($s['titular']['mail']);
+        $s = $this->escenario('today', 'confirmada', false); $c = $this->iniciarSesion($s['operador']['mail']);
         $base = ['reserva_id' => $s['reserva'], 'version' => 0, 'huespedes' => [$this->persona()]];
         $this->assertSame(200, $c->post('/reservas/huespedes', $base)->codigo);
         $base['version'] = 1;
@@ -308,8 +321,27 @@ final class EstadiasYLibroTest extends CasoDeIntegracion
             $this->assertSame(422, $c->post('/reservas/huespedes', array_merge($base, ['huespedes' => $filas]))->codigo);
         }
         $this->assertSame(1, $c->get('/reservas/huespedes', ['reserva_id' => $s['reserva']])->json()['reserva']['version']);
-        $this->pdo()->prepare('UPDATE reservas SET fecha_ingreso = ? WHERE id = ?')->execute([$this->fecha(), $s['reserva']]);
+        $this->pdo()->prepare('UPDATE reservas SET fecha_ingreso = ? WHERE id = ?')->execute([$this->fecha('+2 days'), $s['reserva']]);
         $this->assertSame(409, $c->post('/reservas/huespedes', $base)->codigo);
         $this->assertFalse($c->get('/reservas/huespedes', ['reserva_id' => $s['reserva']])->json()['reserva']['puede_editar']);
+        $this->pdo()->prepare('UPDATE reservas SET fecha_ingreso = ? WHERE id = ?')->execute([$this->fecha(), $s['reserva']]);
+        $this->assertSame(200, $c->post('/operador/estadias/registrar', $this->movimiento($s['reserva']))->codigo);
+        $this->assertSame(200, $c->post('/reservas/huespedes', $base)->codigo);//después del ingreso se puede corregir
+        $this->assertSame(200, $c->post('/operador/estadias/registrar', $this->movimiento($s['reserva'], 'egreso'))->codigo);
+        $base['version'] = 2;
+        $this->assertSame(409, $c->post('/reservas/huespedes', $base)->codigo);
+    }
+
+    //Sin huéspedes en el libro el ingreso se rechaza y no crea la estadía; con el titular cargado, se registra
+    public function testIngresoExigeElLibroDeHuespedes(): void
+    {
+        $s = $this->escenario('today', 'confirmada', false); $c = $this->iniciarSesion($s['propietario']['mail']);
+        $in = $this->movimiento($s['reserva']);
+        $r = $c->post('/operador/estadias/registrar', $in);
+        $this->assertSame(409, $r->codigo, $r->cuerpo);
+        $this->assertSame('LIBRO_SIN_HUESPEDES', $r->json()['codigo']);
+        $this->assertSame(0, (int) $this->pdo()->query('SELECT COUNT(*) FROM estadias WHERE reserva_id = ' . $s['reserva'])->fetchColumn());
+        $this->assertSame(200, $c->post('/reservas/huespedes', ['reserva_id' => $s['reserva'], 'version' => 0, 'huespedes' => [$this->persona()]])->codigo);
+        $this->assertSame(200, $c->post('/operador/estadias/registrar', $in)->codigo);
     }
 }
