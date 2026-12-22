@@ -1,0 +1,134 @@
+[
+  {
+    "uid": "haylugar-caida",
+    "titulo": "La app no responde desde afuera",
+    "severidad": "critica",
+    "condicion": "menor",
+    "umbral": 0.5,
+    "pendiente": "2m",
+    "sin_datos": "Alerting",
+    "por_que": "Las sondas de Grafana no pueden abrir /estado: la app está caída para los usuarios (Railway, la base o Redis).",
+    "consulta": "avg(probe_success{job=\"estado-haylugar\"})"
+  },
+  {
+    "uid": "haylugar-base",
+    "titulo": "La base no responde o no llegan las métricas",
+    "severidad": "critica",
+    "condicion": "menor",
+    "umbral": 1,
+    "pendiente": "2m",
+    "sin_datos": "Alerting",
+    "por_que": "El back no se puede conectar a MySQL, o Grafana no puede leer /metricas.",
+    "consulta": "max(haylugar_base_de_datos_arriba)"
+  },
+  {
+    "uid": "haylugar-disco",
+    "titulo": "Disco de la base por encima del 80 %",
+    "severidad": "critica",
+    "condicion": "mayor",
+    "umbral": 80,
+    "pendiente": "15m",
+    "sin_datos": "OK",
+    "por_que": "Con el disco lleno MySQL deja de escribir: no se pueden crear reservas ni anotar pagos.",
+    "consulta": "100 * sum(max by (parte) (haylugar_base_de_datos_bytes)) / max(haylugar_base_de_datos_capacidad_bytes)"
+  },
+  {
+    "uid": "haylugar-errores",
+    "titulo": "Muchos errores 5xx",
+    "severidad": "critica",
+    "condicion": "mayor",
+    "umbral": 5,
+    "pendiente": "5m",
+    "sin_datos": "OK",
+    "por_que": "Más del 5 % de los pedidos falla del lado del servidor (con más de 30 pedidos en 5 minutos).",
+    "consulta": "100 * sum(rate(haylugar_http_pedidos_total{codigo=~\"5..\"}[5m])) / sum(rate(haylugar_http_pedidos_total[5m])) and on() sum(increase(haylugar_http_pedidos_total[5m])) > 30"
+  },
+  {
+    "uid": "haylugar-cron",
+    "titulo": "El cron de tareas frecuentes no corre",
+    "severidad": "critica",
+    "condicion": "mayor",
+    "umbral": 1800,
+    "pendiente": "1m",
+    "sin_datos": "OK",
+    "por_que": "Hace más de 30 minutos que no corre: no se marcan expiradas ni no-shows, no salen devoluciones ni liquidaciones, no se piden backups.",
+    "consulta": "max(haylugar_cron_segundos_desde_ultima_corrida{grupo=\"frecuentes\"})"
+  },
+  {
+    "uid": "haylugar-devolucion",
+    "titulo": "Una devolución al huésped está trabada",
+    "severidad": "critica",
+    "condicion": "mayor",
+    "umbral": 1800,
+    "pendiente": "1m",
+    "sin_datos": "OK",
+    "por_que": "Una devolución lleva más de 30 minutos sin confirmarse en la red: es plata de un huésped.",
+    "consulta": "max(haylugar_devolucion_mas_vieja_segundos)"
+  },
+  {
+    "uid": "haylugar-backup",
+    "titulo": "No hay backup reciente",
+    "severidad": "critica",
+    "condicion": "mayor",
+    "umbral": 10800,
+    "pendiente": "5m",
+    "sin_datos": "OK",
+    "por_que": "El último backup bueno tiene más de 3 horas (el objetivo es 1 hora). Si se pierde la base, se perdería más que eso.",
+    "consulta": "max(haylugar_backup_segundos_desde_ultimo_ok)"
+  },
+  {
+    "uid": "haylugar-lenta",
+    "titulo": "La app está lenta para el usuario",
+    "severidad": "advertencia",
+    "condicion": "mayor",
+    "umbral": 2,
+    "pendiente": "5m",
+    "sin_datos": "OK",
+    "por_que": "Abrir /estado desde afuera tarda más de 2 s. Incluye la cola: es lo que siente el usuario cuando hay muchos a la vez.",
+    "consulta": "avg(probe_http_total_duration_seconds{job=\"estado-haylugar\"})"
+  },
+  {
+    "uid": "haylugar-p95",
+    "titulo": "El back tarda en procesar",
+    "severidad": "advertencia",
+    "condicion": "mayor",
+    "umbral": 1,
+    "pendiente": "10m",
+    "sin_datos": "OK",
+    "por_que": "El 5 % más lento de los pedidos tarda más de 1 s en el back (consultas lentas, la red de la blockchain).",
+    "consulta": "histogram_quantile(0.95, sum by (le) (rate(haylugar_http_duracion_segundos_bucket[5m])))"
+  },
+  {
+    "uid": "haylugar-conexiones",
+    "titulo": "Conexiones a MySQL por encima del 80 %",
+    "severidad": "advertencia",
+    "condicion": "mayor",
+    "umbral": 80,
+    "pendiente": "5m",
+    "sin_datos": "OK",
+    "por_que": "Si se llenan, los pedidos nuevos no se pueden conectar a la base.",
+    "consulta": "100 * max(haylugar_base_de_datos_conexiones) / max(haylugar_base_de_datos_conexiones_maximas)"
+  },
+  {
+    "uid": "haylugar-memoria",
+    "titulo": "Memoria de una réplica por encima del 90 %",
+    "severidad": "advertencia",
+    "condicion": "mayor",
+    "umbral": 90,
+    "pendiente": "10m",
+    "sin_datos": "OK",
+    "por_que": "El contenedor está por quedarse sin memoria y Railway lo reiniciaría.",
+    "consulta": "max(100 * haylugar_replica_memoria_bytes / haylugar_replica_memoria_limite_bytes)"
+  },
+  {
+    "uid": "haylugar-pagos",
+    "titulo": "Varios pagos fallidos",
+    "severidad": "advertencia",
+    "condicion": "mayor",
+    "umbral": 3,
+    "pendiente": "1m",
+    "sin_datos": "OK",
+    "por_que": "Más de 3 pagos fallidos en 24 h: puede haber un problema con la red o con MetaMask.",
+    "consulta": "max(haylugar_pagos_fallidos_24h)"
+  }
+]

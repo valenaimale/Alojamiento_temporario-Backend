@@ -1,10 +1,11 @@
 # Observabilidad y monitoreo
 
-**En resumen:** para saber si HayLugar anda bien, y qué pasó cuando algo falla, hay cinco piezas. Cada una contesta una pregunta distinta:
+**En resumen:** para saber si HayLugar anda bien, y qué pasó cuando algo falla, hay seis piezas. Cada una contesta una pregunta distinta:
 
 | Pregunta | Dónde se mira | Quién lo escribe |
 |---|---|---|
 | ¿La API está viva ahora? | `GET /estado` y el **monitor** de GitHub Actions (programado cada 15 minutos, avisa por mail si la encuentra caída) | El back / GitHub |
+| ¿Cómo viene andando, y quién avisa si algo se pasa de un límite? | **Grafana Cloud**: el panel HayLugar y 12 alertas por mail (sección 6) | `GET /metricas` y las sondas de Grafana |
 | ¿Qué falló en esta petición, técnicamente? | **Logs** JSON en Railway, buscando por `request_id` | `App\Log\Log` |
 | ¿Quién hizo qué y cuándo, en el negocio? | Pantalla **Actividad** del backoffice | `App\Log\Evento` ([api/actividad.md](api/actividad.md)) |
 | ¿Corren los crons? ¿Fallaron? ¿Por qué? | Pantalla **Estado del sistema** del backoffice | `App\Validacion\CorridaDeTareas` |
@@ -65,10 +66,78 @@ La pantalla del front además:
 
 No muestra datos personales ni secretos: solo estados, cantidades y la salida de los scripts.
 
+## 6. Métricas y alertas (Grafana Cloud)
+
+El back expone sus números en **`GET /metricas`**, en el formato de Prometheus. **Grafana Cloud** los lee cada minuto, los guarda, los dibuja en el panel **HayLugar** y manda un mail si alguno cruza un umbral. Además chequea `/estado` desde afuera cada minuto, con sondas en otros países.
+
+```
+Usuarios ──► Railway: back (2 réplicas) ──► MySQL (Aiven)
+                  │ cada pedido suma sus contadores en Redis
+                  ▼ GET /metricas, con token, cada minuto
+Grafana Cloud: Prometheus guarda ──► panel + 12 alertas ──► mail
+                  ▲
+Sondas de Grafana: GET /estado, cada minuto
+```
+
+**Por qué Grafana Cloud y no Prometheus en Railway:** el que vigila tiene que estar afuera de lo que vigila. Si el monitoreo viviera en Railway, al caerse Railway se caería también y nadie se enteraría.
+
+`/metricas` pide el token de `METRICAS_TOKEN` (`Authorization: Bearer`): sin él responde 401, y si la variable no está configurada la ruta no existe (404). Solo devuelve números, ningún dato personal.
+
+### Qué se mide
+
+| Métrica | Señal | Qué dice |
+|---|---|---|
+| `haylugar_http_pedidos_total{ruta, codigo}` | Tráfico y errores | Pedidos atendidos, por ruta y código HTTP |
+| `haylugar_http_duracion_segundos` (histograma) | Latencia | Cuánto tardó el back en procesar cada pedido |
+| `probe_http_total_duration_seconds` | Latencia | Lo que tarda `/estado` visto desde afuera, con la cola incluida (lo mide Grafana) |
+| `probe_success` | Disponibilidad | 1 si las sondas pudieron abrir `/estado` y decía "ok" (lo mide Grafana) |
+| `haylugar_base_de_datos_arriba` | Disponibilidad | 1 si MySQL responde |
+| `haylugar_base_de_datos_bytes{parte}`, `..._capacidad_bytes` | Saturación | Disco usado (tablas y binlogs) contra el del plan (`DB_CAPACIDAD_GB`) |
+| `haylugar_base_de_datos_conexiones`, `..._maximas` | Saturación | Conexiones abiertas a MySQL contra el máximo |
+| `haylugar_replica_memoria_bytes`, `..._limite_bytes` | Saturación | Memoria de la réplica que contestó |
+| `haylugar_reservas{estado}`, `haylugar_reservas_creadas_24h` | Negocio | Reservas por estado y creadas en las últimas 24 horas |
+| `haylugar_pagos_fallidos_24h`, `haylugar_liquidaciones_pendientes` | Negocio | Pagos que fallaron y liquidaciones sin pagar |
+| `haylugar_devoluciones_pendientes`, `haylugar_devolucion_mas_vieja_segundos` | Negocio | Devoluciones sin confirmar y hace cuánto espera la más vieja |
+| `haylugar_cron_segundos_desde_ultima_corrida{grupo}`, `haylugar_cron_tareas_fallidas_1h{grupo}` | Operación | Si corren los crons y cuántas tareas fallaron |
+| `haylugar_backup_segundos_desde_ultimo_ok` | Operación | Hace cuánto salió bien el último backup |
+
+Dos decisiones:
+
+- **Los contadores van a Redis**, el mismo de las sesiones. Con dos réplicas, si cada una contara en su memoria, Grafana vería solo la parte de la que le contestó.
+- **Una ruta que no existe se cuenta como `otra`.** Cada ruta distinta crea una serie nueva: un robot que prueba mil direcciones inventadas crearía mil series.
+
+### Las alertas
+
+Llegan por mail. Las dos primeras avisan también si dejan de llegar datos.
+
+| Alerta | Severidad | Se dispara con | Por qué |
+|---|---|---|---|
+| La app no responde desde afuera | Crítica | Menor que 0,5 durante 2 min | Las sondas de Grafana no pueden abrir /estado: la app está caída para los usuarios (Railway, la base o Redis). |
+| La base no responde o no llegan las métricas | Crítica | Menor que 1 durante 2 min | El back no se puede conectar a MySQL, o Grafana no puede leer /metricas. |
+| Disco de la base por encima del 80 % | Crítica | Mayor que 80 durante 15 min | Con el disco lleno MySQL deja de escribir: no se pueden crear reservas ni anotar pagos. |
+| Muchos errores 5xx | Crítica | Mayor que 5 durante 5 min | Más del 5 % de los pedidos falla del lado del servidor (con más de 30 pedidos en 5 minutos). |
+| El cron de tareas frecuentes no corre | Crítica | Mayor que 1800 durante 1 min | Hace más de 30 minutos que no corre: no se marcan expiradas ni no-shows, no salen devoluciones ni liquidaciones, no se piden backups. |
+| Una devolución al huésped está trabada | Crítica | Mayor que 1800 durante 1 min | Una devolución lleva más de 30 minutos sin confirmarse en la red: es plata de un huésped. |
+| No hay backup reciente | Crítica | Mayor que 10800 durante 5 min | El último backup bueno tiene más de 3 horas (el objetivo es 1 hora). Si se pierde la base, se perdería más que eso. |
+| La app está lenta para el usuario | Advertencia | Mayor que 2 durante 5 min | Abrir /estado desde afuera tarda más de 2 s. Incluye la cola: es lo que siente el usuario cuando hay muchos a la vez. |
+| El back tarda en procesar | Advertencia | Mayor que 1 durante 10 min | El 5 % más lento de los pedidos tarda más de 1 s en el back (consultas lentas, la red de la blockchain). |
+| Conexiones a MySQL por encima del 80 % | Advertencia | Mayor que 80 durante 5 min | Si se llenan, los pedidos nuevos no se pueden conectar a la base. |
+| Memoria de una réplica por encima del 90 % | Advertencia | Mayor que 90 durante 10 min | El contenedor está por quedarse sin memoria y Railway lo reiniciaría. |
+| Varios pagos fallidos | Advertencia | Mayor que 3 durante 1 min | Más de 3 pagos fallidos en 24 h: puede haber un problema con la red o con MetaMask. |
+
+La memoria de Aiven cerca del 80 % **es normal** (MySQL la usa como caché) y por eso no tiene alerta.
+
+El panel y las alertas están versionados en [`docs/grafana/`](grafana/README.md), con los pasos para instalarlos desde cero.
+
+### Prueba de carga
+
+`scripts/prueba-de-carga.php` simula varios usuarios buscando alojamiento a la vez (solo `GET /buscar`: no toca datos). Mientras corre, en el panel se ven subir el tráfico y la latencia. La prueba formal del RNF-13 es la de k6 ([tests/carga](../tests/carga/README.md)).
+
 ## Qué hacer si…
 
 | Pasa esto | Mirar | Qué hacer |
 |---|---|---|
+| Llega un mail de Grafana | El panel HayLugar: qué señal se movió y desde cuándo | El mail dice qué significa la alerta; seguir por la fila que corresponda de esta tabla |
 | Llega el mail del monitor | `/estado` y los logs de Railway | Si la base da error, revisar Aiven. Si Railway no responde, ver *Deployments* y, si fue un despliegue, hacer *Redeploy* del anterior |
 | Un grupo de tareas figura **atrasado** | Railway → el servicio del cron → *Cron Runs* | Que el servicio exista, tenga el *Cron Schedule* y las variables |
 | Una tarea figura con **error** | El detalle de la falla en Estado del sistema; después los logs con su hora | Corregir y esperar la próxima corrida (o correrla a mano) |
