@@ -109,6 +109,8 @@ El orden importa: cada pieza necesita la dirección de la anterior.
    | `SMTP_NOMBRE_REMITENTE` | `Alojamiento temporario` |
    | `CLOUDINARY_API_KEY` | La clave de la API de Cloudinary (Settings → API Keys). Firma las subidas de fotos |
    | `CLOUDINARY_API_SECRET` | El secreto de esa clave. **Solo acá**: nunca en el repo ni en el front |
+   | `METRICAS_TOKEN` | El token con el que Grafana Cloud lee `/metricas` (`openssl rand -hex 24`). Sin esta variable, la ruta no existe ([observabilidad.md](observabilidad.md), sección 6) |
+   | `DB_CAPACIDAD_GB` | El disco del plan de Aiven, en GB: contra esto se calcula el porcentaje usado |
 
    `PORT` **no** se carga: la define Railway sola.
 3. En **Settings → Networking → Generate Domain**, generar la URL pública (algo como `alojamiento-backend.up.railway.app`).

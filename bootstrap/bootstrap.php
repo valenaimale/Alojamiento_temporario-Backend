@@ -33,6 +33,17 @@ header_remove('X-Powered-By');//no se informa la versión de PHP: sería una pis
 header('X-Request-Id: ' . Log::idPeticion());//el mismo identificador que va en las líneas de log de esta petición
 //---------- fin ERRORES Y LOGS ----------
 
+//---------- MÉTRICAS ----------
+//Al terminar cada pedido se anota su ruta, su código y cuánto tardó (App\Validacion\MedicionHttp), para /metricas.
+//Va en una función de cierre (shutdown) para medir también los pedidos que terminan antes de llegar al router.
+$inicioDelPedido = microtime(true);
+register_shutdown_function(function () use ($inicioDelPedido) {
+    global $router, $request;
+    $ruta = isset($router, $request) && $router->existe($request->route()) ? $request->route() : 'otra';
+    \App\Validacion\MedicionHttp::anotar($ruta, http_response_code() ?: 200, microtime(true) - $inicioDelPedido);
+});
+//---------- fin MÉTRICAS ----------
+
 //---------- CORS ----------
 //El front corre en otro origen (otro puerto), asi que el navegador bloquea
 //sus peticiones salvo que el back lo autorice con estos headers.
