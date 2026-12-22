@@ -64,9 +64,12 @@ foreach ($pendientes as $recordatorio) {
         CobroDelSaldo::anotar($otra, $recordatorio['numero']);
     }
     RecordatorioSaldo::enviar($recordatorio);
-    //el evento deja también la notificación en la campanita del huésped
+    //el evento deja también la notificación en la campanita del huésped. En una grupal lleva todas las unidades
+    //(juntarGrupos ya las juntó en 'unidad'), no solo la de la reserva con la que se registra el evento
     Evento::registrar('reserva.recordatorio_saldo', ['reserva_id' => $recordatorio['reserva_id'], 'usuario_id' => $recordatorio['huesped']['id']], [
         'debe' => $recordatorio['debe'], 'limite' => $recordatorio['limite'], 'numero' => $recordatorio['numero'],
+        'unidades' => $recordatorio['unidad'], 'vence_hoy' => $recordatorio['vence_hoy'],
+        'grupal' => $recordatorio['grupo_id'] !== null,
     ]);
     $enviados++;
     echo "  [enviado]    $detalle\n";

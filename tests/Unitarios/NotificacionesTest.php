@@ -22,6 +22,28 @@ final class NotificacionesTest extends TestCase
         ]], $avisos);
     }
 
+    //En una grupal, el recordatorio nombra todas las unidades y avisa que se cancelan todas
+    public function testElRecordatorioDeUnaGrupalNombraTodasLasUnidades(): void
+    {
+        $avisos = Notificaciones::avisos('reserva.recordatorio_saldo', ['debe' => '72.00', 'limite' => '2026-12-25', 'numero' => 1,
+            'unidades' => 'Depto 1, Depto 2, Depto 3', 'vence_hoy' => false, 'grupal' => true], self::DATOS);
+        $this->assertSame([[
+            'huesped', 'Pagá el saldo de tu reserva en Depto 1, Depto 2, Depto 3',
+            'Tenés hasta el 25/12/2026 para pagar $ 72,00. Si no, se cancelan solas todas las unidades.',
+        ]], $avisos);
+    }
+
+    //El mismo día del límite el recordatorio dice que es el último día
+    public function testElUltimoRecordatorioDiceQueEsElUltimoDia(): void
+    {
+        $avisos = Notificaciones::avisos('reserva.recordatorio_saldo', ['debe' => '168000.00', 'limite' => '2026-12-15', 'numero' => 3,
+            'unidades' => 'Brisa de Ajó', 'vence_hoy' => true, 'grupal' => false], self::DATOS);
+        $this->assertSame([[
+            'huesped', 'Hoy es el último día para pagar el saldo de tu reserva en Brisa de Ajó',
+            'Pagá $ 168.000,00 antes de que termine el día. Si no, mañana la reserva se cancela sola.',
+        ]], $avisos);
+    }
+
     //Si cancela el propietario, el huésped se entera del motivo y de cuánto le devuelven
     public function testLaCancelacionDelPropietarioLeExplicaAlHuesped(): void
     {
