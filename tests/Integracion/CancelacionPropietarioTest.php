@@ -127,6 +127,11 @@ final class CancelacionPropietarioTest extends CasoDeIntegracion
         $this->assertSame(200, $respuesta->codigo, $respuesta->cuerpo);
         $this->assertSame(409, $this->dueno()->post('/unidades/reservas/excepcion', ['reserva_id' => $reservaId, 'monto' => '100'])->codigo);
         $this->assertSame('5000.00', $huesped->get('/reservas/mias')->json()['reservas'][0]['cancelacion']['excepcion']);
+        //la campanita del huésped dice el total devuelto: lo de la política más lo del propietario
+        $aviso = $huesped->get('/notificaciones')->json()['notificaciones'][0];
+        $this->assertSame(['El propietario te devuelve $ 5.000,00 más por Cabaña del Mar',
+            'En total te devolvemos $ 34.400,00: $ 29.400,00 que ya te devolvimos al cancelar y $ 5.000,00 que decidió devolverte el propietario de lo retenido.'
+            . ' Lo del propietario te llega a tu billetera en los próximos minutos.'], [$aviso['titulo'], $aviso['mensaje']]);
 
         //dada la excepción ya no se espera: se liquida enseguida, y la excepción sale de la parte del propietario
         $liquidacion = $this->dueno()->get('/liquidaciones/mias')->json()['liquidaciones'][0];
@@ -139,6 +144,7 @@ final class CancelacionPropietarioTest extends CasoDeIntegracion
         $pago = $this->sesionDeBackoffice()->post('/liquidaciones/pagar', ['liquidacion_id' => $liquidacion['id']]);
         $this->assertSame(200, $pago->codigo, $pago->cuerpo);
         $this->assertSame([['5000.00', '50000000000000', self::BILLETERA]], $this->pagosDe($reservaId, 'excepcion'));
+        $this->assertSame('Te devolvimos $ 5.000,00 más', $huesped->get('/notificaciones')->json()['notificaciones'][0]['titulo']);
         $total = $this->pdo()->query(
             "SELECT SUM(monto_wei) FROM pagos WHERE reserva_id = $reservaId AND tipo IN ('liquidacion', 'excepcion')"
         )->fetchColumn();

@@ -268,7 +268,12 @@ class PagoDeLiquidacion
         );
         $consulta->execute([VencimientoReserva::ahora(), $reservaId]);
         if ($consulta->rowCount() > 0) {//si ya estaba pagada, no se anota ni se avisa dos veces
-            Evento::registrar('liquidacion.pagada', ['reserva_id' => $reservaId]);
+            //la excepción del propietario, si había, le llega al huésped en esta transacción: la campanita se lo dice
+            $excepcion = Conexion::obtener()->prepare('SELECT excepcion FROM liquidaciones WHERE reserva_id = ?');
+            $excepcion->execute([$reservaId]);
+            $monto = (string) ($excepcion->fetchColumn() ?: '0');
+            Evento::registrar('liquidacion.pagada', ['reserva_id' => $reservaId],
+                bccomp($monto, '0', 2) > 0 ? ['excepcion' => $monto] : []);
             LiquidacionMail::avisarPago($reservaId);//al propietario y al administrador; nunca lanza excepciones
         }
     }

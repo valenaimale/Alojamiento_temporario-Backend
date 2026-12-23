@@ -55,6 +55,34 @@ final class NotificacionesTest extends TestCase
         $this->assertSame(['propietario', 'administrador'], array_column(array_slice($avisos, 1), 0));
     }
 
+    //Si cancela el propio huésped, se le habla en primera persona y se le dice cuánto se retiene y cuánto se le devuelve
+    public function testLaCancelacionDelHuespedLeDiceCuantoSeRetiene(): void
+    {
+        $avisos = Notificaciones::avisos('reserva.cancelada', ['por' => 'huesped', 'retencion' => '2000.00', 'devolucion' => '8000.00'], self::DATOS);
+        $this->assertSame(['huesped', 'Cancelaste tu reserva en Brisa de Ajó',
+            'Del 20/12/2026 al 23/12/2026. Según la política de cancelación se retienen $ 2.000,00. Te devolvemos $ 8.000,00.'], $avisos[0]);
+    }
+
+    //La excepción del propietario dice el total devuelto (lo de la política más lo del propietario), no solo la excepción
+    public function testLaExcepcionDiceElTotalDevuelto(): void
+    {
+        $conPolitica = Notificaciones::avisos('reserva.excepcion_dada', ['excepcion' => '1.00', 'devuelto_antes' => '8000.00'], self::DATOS);
+        $sinPolitica = Notificaciones::avisos('reserva.excepcion_dada', ['excepcion' => '500.00', 'devuelto_antes' => '0.00'], self::DATOS);
+        $this->assertSame([['huesped', 'El propietario te devuelve $ 1,00 más por Brisa de Ajó',
+            'En total te devolvemos $ 8.001,00: $ 8.000,00 que ya te devolvimos al cancelar y $ 1,00 que decidió devolverte el propietario de lo retenido.'
+            . ' Lo del propietario te llega a tu billetera en los próximos minutos.']], $conPolitica);
+        $this->assertStringStartsWith('En total te devolvemos $ 500,00, que decidió devolverte el propietario', $sinPolitica[0][2]);
+    }
+
+    //Cuando se paga la liquidación con una excepción, al huésped le avisa que ya le llegó lo del propietario
+    public function testLaLiquidacionConExcepcionLeAvisaAlHuesped(): void
+    {
+        $con = Notificaciones::avisos('liquidacion.pagada', ['excepcion' => '1.00'], self::DATOS);
+        $sin = Notificaciones::avisos('liquidacion.pagada', [], self::DATOS);
+        $this->assertSame(['huesped', 'Te devolvimos $ 1,00 más', 'Lo que te devolvió el propietario de Brisa de Ajó ya está en tu billetera.'], $con[0]);
+        $this->assertSame(['propietario', 'administrador'], array_column($sin, 0));
+    }
+
     //Una sincronización sin conflictos no le avisa a nadie; con conflictos, al propietario
     public function testLaSincronizacionSoloAvisaSiHayConflictos(): void
     {

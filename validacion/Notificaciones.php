@@ -9,7 +9,8 @@ use App\Database\Conexion;
 //
 //Reglas:
 //  - a quien hizo la acción no se le avisa (ya lo vio en pantalla): si el huésped cancela, le llega al propietario;
-//    si la cancela el sistema por saldo vencido, les llega a los dos;
+//    si la cancela el sistema por saldo vencido, les llega a los dos. Excepción: al huésped le llegan siempre su
+//    cancelación y sus devoluciones (SIEMPRE_AL_HUESPED), porque son plata suya y le sirve tenerlo anotado, igual que el mail;
 //  - se escriben en la misma transacción que el evento: si la operación se vuelve atrás, no queda ningún aviso;
 //  - el texto se arma ahora y se guarda hecho, así el aviso dice lo que pasó aunque la reserva cambie después.
 //Los mails siguen saliendo como siempre: la campanita es lo mismo, adentro de la app.
@@ -21,6 +22,10 @@ class Notificaciones
 
     //Cómo se nombra a quien canceló
     private const POR = ['huesped' => 'el huésped', 'propietario' => 'el propietario', 'plataforma' => 'la plataforma'];
+
+    //Los eventos que le llegan al huésped aunque los haya provocado él (su cancelación hace salir la devolución en su
+    //misma petición): sin esto, la campanita no decía nada de la plata que se le devolvió
+    private const SIEMPRE_AL_HUESPED = ['reserva.cancelada', 'devolucion.confirmada'];
 
     //Anota las notificaciones del evento $tipo. $sobre y $detalle son los del evento; $actorId, quien lo hizo
     //(null: el sistema o alguien sin sesión). Si el evento no le interesa a nadie, no hace nada.
@@ -43,7 +48,8 @@ class Notificaciones
             $usuarioId = $datos[$destinatario . '_id'];
             //sin destinatario (una unidad sin administrador), el que hizo la acción, o alguien ya avisado (un propietario
             //que también es el huésped de su propia unidad)
-            if ($usuarioId === null || $usuarioId === $actorId || isset($avisados[$usuarioId])) {
+            $suyo = $usuarioId === $actorId && !($destinatario === 'huesped' && in_array($tipo, self::SIEMPRE_AL_HUESPED, true));
+            if ($usuarioId === null || $suyo || isset($avisados[$usuarioId])) {
                 continue;
             }
             $avisados[$usuarioId] = true;
@@ -73,8 +79,12 @@ class Notificaciones
             case 'reserva.cancelada':
                 $por = self::POR[$detalle['por'] ?? ''] ?? 'alguien';
                 $motivo = isset($detalle['motivo']) ? " Motivo: {$detalle['motivo']}." : '';
+                //si canceló él mismo, se le habla en primera persona y se le dice cuánto se retiene según la política
+                $alHuesped = ($detalle['por'] ?? '') === 'huesped'
+                    ? ["Cancelaste tu reserva en $unidad", "$fechas" . self::retencion($detalle) . self::devolucion($detalle)]
+                    : ["Se canceló tu reserva en $unidad", "$fechas La canceló $por.$motivo" . self::devolucion($detalle)];
                 return [
-                    ['huesped', "Se canceló tu reserva en $unidad", "$fechas La canceló $por.$motivo" . self::devolucion($detalle)],
+                    ['huesped', ...$alHuesped],
                     ...$alDuenio("Se canceló una reserva en $unidad", "$fechas La canceló $por. Esas noches quedaron libres."),
                 ];
             case 'reserva.cancelada_por_saldo_vencido':
@@ -101,14 +111,24 @@ class Notificaciones
                     'Tenés hasta el ' . self::dia($detalle['limite']) . ' para pagar ' . self::pesos($detalle['debe']) . '. Si no, ' . $seCancela . '.']];
             case 'devolucion.confirmada':
                 $monto = isset($detalle['monto_pesos']) ? self::pesos($detalle['monto_pesos']) : 'la devolución';
-                return [['huesped', "Te devolvimos $monto", "La devolución de tu reserva en $unidad ya está en tu billetera."]];
+                return [['huesped', "Te devolvimos $monto", "La devolución de tu reserva cancelada en $unidad ya está en tu billetera."]];
+            case 'reserva.excepcion_dada':
+                //el propietario devuelve algo más de lo retenido (#64): se dice el total, no solo lo de la excepción
+                return [['huesped', 'El propietario te devuelve ' . self::pesos($detalle['excepcion']) . " más por $unidad",
+                    self::totalDevuelto($detalle) . ' Lo del propietario te llega a tu billetera en los próximos minutos.']];
             case 'devolucion.demorada':
                 return [['huesped', 'Tu devolución está demorada', "La red no respondió al devolverte la plata de $unidad: la reintentamos sola en unos minutos."]];
             case 'liquidacion.generada':
                 return [['propietario', "Liquidación lista de $unidad",
                     "$fechas Te corresponden " . self::pesos($detalle['importe_propietario'] ?? '0') . '.']];
             case 'liquidacion.pagada':
+                //si tenía una excepción del propietario, esa plata le llega al huésped en esta misma transacción
+                $excepcion = (string) ($detalle['excepcion'] ?? '0');
+                $alHuesped = bccomp($excepcion, '0', 2) > 0
+                    ? [['huesped', 'Te devolvimos ' . self::pesos($excepcion) . ' más', "Lo que te devolvió el propietario de $unidad ya está en tu billetera."]]
+                    : [];
                 return [
+                    ...$alHuesped,
                     ['propietario', "Te pagamos la liquidación de $unidad", "$fechas Ya está en tu billetera."],
                     ['administrador', "Te pagamos la comisión de $unidad", "$fechas Ya está en tu billetera."],
                 ];
@@ -175,6 +195,26 @@ class Notificaciones
     {
         $monto = $detalle['devolucion'] ?? '0';
         return bccomp((string) $monto, '0', 2) > 0 ? ' Te devolvemos ' . self::pesos((string) $monto) . '.' : '';
+    }
+
+    //" Según la política de cancelación se retienen $ 2.000,00." si se retuvo algo; si no, nada
+    private static function retencion(array $detalle): string
+    {
+        $monto = (string) ($detalle['retencion'] ?? '0');
+        return bccomp($monto, '0', 2) > 0 ? ' Según la política de cancelación se retienen ' . self::pesos($monto) . '.' : '';
+    }
+
+    //"En total te devolvemos $ 9.000,00: $ 8.000,00 al cancelar y $ 1.000,00 del propietario." (o solo lo del
+    //propietario, si al cancelar no se devolvió nada: un no-show o una política que retiene todo)
+    public static function totalDevuelto(array $detalle): string
+    {
+        $excepcion = (string) $detalle['excepcion'];
+        $antes = (string) ($detalle['devuelto_antes'] ?? '0');
+        if (bccomp($antes, '0', 2) <= 0) {
+            return 'En total te devolvemos ' . self::pesos($excepcion) . ', que decidió devolverte el propietario de lo retenido.';
+        }
+        return 'En total te devolvemos ' . self::pesos(bcadd($antes, $excepcion, 2)) . ': ' . self::pesos($antes)
+            . ' que ya te devolvimos al cancelar y ' . self::pesos($excepcion) . ' que decidió devolverte el propietario de lo retenido.';
     }
 
     //"2026-12-05" → "05/12/2026"
