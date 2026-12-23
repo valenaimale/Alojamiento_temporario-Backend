@@ -148,6 +148,74 @@ class Estadia
         return $dias === false ? 5 : $dias;
     }
 
+    //Lo mismo que calcular(), para muchas unidades a la vez: [unidad_id => estadía, ...], cada una con el mismo formato.
+    //La usa la búsqueda: son siempre 4 consultas, en lugar de 4 por unidad (cada una es un viaje a la base).
+    //Las reglas son las de calcular(): si cambia una, cambiar las dos (BusquedaMasivaTest compara los resultados).
+    public static function calcularVarias(array $unidadIds, \DateTimeImmutable $ingreso, \DateTimeImmutable $egreso): array
+    {
+        $unidadIds = array_values(array_unique(array_map('intval', $unidadIds)));
+        if ($unidadIds === []) {
+            return [];
+        }
+        $noches = ValidadorFechas::noches($ingreso, $egreso);
+        $primera = $ingreso->format('Y-m-d');
+        $ultima = $egreso->modify('-1 day')->format('Y-m-d');//la última noche es la anterior al egreso
+        $marcas = implode(',', array_fill(0, count($unidadIds), '?'));
+        $pdo = Conexion::obtener();
+
+        //las que tienen alguna noche ocupada (las mismas condiciones que nochesOcupadas)
+        $consulta = $pdo->prepare(
+            "SELECT unidad_id FROM bloqueos_calendario
+             WHERE unidad_id IN ($marcas) AND fecha_desde <= ? AND fecha_hasta >= ?
+             UNION
+             SELECT unidad_id FROM reservas
+             WHERE unidad_id IN ($marcas) AND " . VencimientoReserva::ocupaNoches() . ' AND fecha_ingreso <= ? AND fecha_egreso > ?'
+        );
+        $consulta->execute([...$unidadIds, $ultima, $primera, ...$unidadIds, $ultima, $primera]);
+        $ocupadas = array_flip($consulta->fetchAll(\PDO::FETCH_COLUMN));
+
+        $consulta = $pdo->prepare(
+            "SELECT unidad_id, COUNT(*) AS con_precio, SUM(precio) AS total FROM precio_noche
+             WHERE unidad_id IN ($marcas) AND fecha BETWEEN ? AND ? AND vigente_hasta IS NULL
+             GROUP BY unidad_id"
+        );
+        $consulta->execute([...$unidadIds, $primera, $ultima]);
+        $precios = array_column($consulta->fetchAll(), null, 'unidad_id');
+
+        //de la que menos exige a la que más: con la misma unidad repetida, queda la última (el mayor mínimo, RN-09)
+        $consulta = $pdo->prepare(
+            "SELECT unidad_id, nombre, minimo_noches FROM temporadas
+             WHERE unidad_id IN ($marcas) AND fecha_inicio <= ? AND fecha_fin >= ?
+             ORDER BY minimo_noches"
+        );
+        $consulta->execute([...$unidadIds, $ultima, $primera]);
+        $temporadas = array_column($consulta->fetchAll(), null, 'unidad_id');
+
+        $porcentajes = Descuentos::porcentajes($unidadIds, $noches);
+
+        $estadias = [];
+        foreach ($unidadIds as $id) {
+            $temporada = $temporadas[$id] ?? null;
+            if (isset($ocupadas[$id])) {
+                $estadias[$id] = ['disponible' => false, 'motivo' => 'Hay noches ocupadas en esas fechas'];
+            } elseif ((int) ($precios[$id]['con_precio'] ?? 0) < $noches) {
+                $estadias[$id] = ['disponible' => false, 'motivo' => 'Hay noches sin precio en esas fechas'];
+            } elseif ($temporada !== null && $noches < (int) $temporada['minimo_noches']) {
+                $estadias[$id] = ['disponible' => false, 'motivo' => "Mínimo {$temporada['minimo_noches']} noches en temporada {$temporada['nombre']}"];
+            } else {
+                $porcentaje = $porcentajes[$id] ?? '0.00';
+                $estadias[$id] = [
+                    'disponible'            => true,
+                    'noches'                => $noches,
+                    'importe_sin_descuento' => $precios[$id]['total'],
+                    'porcentaje_descuento'  => $porcentaje,
+                    'precio_total'          => self::conDescuento($precios[$id]['total'], $porcentaje),
+                ];
+            }
+        }
+        return $estadias;
+    }
+
     //Las noches ocupadas del rango (las dos fechas incluidas), como ["AAAA-MM-DD" => true, ...].
     //Una noche está ocupada si tiene un bloqueo o una reserva pendiente (sin vencer), confirmada o finalizada
     //(así la búsqueda, el detalle, el calendario y la reserva las tienen en cuenta). La noche del egreso de una reserva

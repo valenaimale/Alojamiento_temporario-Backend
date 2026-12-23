@@ -70,16 +70,28 @@ class BusquedaController
         $consulta = $pdo->prepare($sql);
         $consulta->execute($parametros);
 
-        //de las candidatas, las que se pueden reservar en esas fechas (unas pocas consultas por unidad:
-        //alcanza para la cantidad de unidades de la plataforma; si crece, se puede pasar a una sola consulta)
-        $unidades = [];
+        $candidatas = [];
         foreach ($consulta->fetchAll() as $unidad) {
-            //la distancia primero: es una cuenta, y ahorra las consultas de las que quedan lejos
-            $distancia = $cerca === null ? null : $this->distancia($cerca, $unidad);
-            if ($distancia !== null && $distancia > $cerca['radio_metros']) {
-                continue;
+            $unidad['distancia'] = $cerca === null ? null : $this->distancia($cerca, $unidad);
+            if ($cerca === null || $unidad['distancia'] <= $cerca['radio_metros']) {
+                $candidatas[] = $unidad;
             }
-            $estadia = Estadia::calcular((int) $unidad['id'], $fechas['ingreso'], $fechas['egreso']);
+        }
+
+        //las estadías de todas (las sueltas y las de las grupales) juntas: la cantidad de consultas no depende de
+        //cuántas unidades haya
+        $grupales = $this->grupalesActivas($localidadId);
+        $deGrupales = UnidadGrupal::vigentesDeVarias(array_column($grupales, 'id'));
+        $reservables = array_merge(...array_values(array_map(UnidadGrupal::reservables(...), $deGrupales)));
+        $estadias = Estadia::calcularVarias(
+            [...array_column($candidatas, 'id'), ...array_column($reservables, 'id')], $fechas['ingreso'], $fechas['egreso']
+        );
+
+        //de las candidatas, las que se pueden reservar en esas fechas
+        $unidades = [];
+        foreach ($candidatas as $unidad) {
+            $distancia = $unidad['distancia'];
+            $estadia = $estadias[$unidad['id']];
             if (!$estadia['disponible']) {
                 continue;
             }
@@ -104,7 +116,7 @@ class BusquedaController
 
         Respuesta::json([
             'unidades' => $unidades,
-            'grupales' => $this->grupales($fechas, $personas, $localidadId, $cerca),
+            'grupales' => $this->armarGrupales($grupales, $deGrupales, $estadias, $personas, $cerca),
             'centro'   => $centro,
         ]);
     }
@@ -115,10 +127,8 @@ class BusquedaController
         return Ubicacion::distanciaMetros($cerca['latitud'], $cerca['longitud'], (float) $unidad['latitud'], (float) $unidad['longitud']);
     }
 
-    //Las unidades grupales activas (de esa localidad, si vino) armadas para esas fechas y personas: solo con sus
-    //unidades libres, y solo las que corresponde mostrar (UnidadGrupal::armar). De la más barata a la más cara.
-    //Con cercanía, solo las que tienen alguna de esas unidades dentro del radio, con la distancia de la más cercana.
-    private function grupales(array $fechas, int $personas, ?int $localidadId, ?array $cerca = null): array
+    //Las unidades grupales activas (de esa localidad, si vino)
+    private function grupalesActivas(?int $localidadId): array
     {
         $sql = 'SELECT g.id, g.titulo, l.nombre AS localidad, l.provincia
                 FROM unidades_grupales g
@@ -131,14 +141,21 @@ class BusquedaController
         }
         $consulta = Conexion::obtener()->prepare($sql);
         $consulta->execute($parametros);
+        return $consulta->fetchAll();
+    }
 
+    //Las grupales armadas para esas fechas y personas: solo con sus unidades libres, y solo las que corresponde
+    //mostrar (UnidadGrupal::combinar). De la más barata a la más cara.
+    //Con cercanía, solo las que tienen alguna de esas unidades dentro del radio, con la distancia de la más cercana.
+    private function armarGrupales(array $activas, array $unidades, array $estadias, int $personas, ?array $cerca): array
+    {
         $grupales = [];
-        foreach ($consulta->fetchAll() as $grupal) {
-            $armada = UnidadGrupal::armar((int) $grupal['id'], $fechas['ingreso'], $fechas['egreso'], $personas);
+        foreach ($activas as $grupal) {
+            $armada = UnidadGrupal::combinar($unidades[$grupal['id']], $estadias, $personas);
             if ($armada === null) {
                 continue;
             }
-            $distancia = $cerca === null ? null : $this->distanciaGrupal($cerca, array_column($armada['unidades'], 'id'));
+            $distancia = $cerca === null ? null : $this->distanciaGrupal($cerca, $armada['unidades']);
             if ($cerca !== null && ($distancia === null || $distancia > $cerca['radio_metros'])) {
                 continue;
             }
@@ -170,12 +187,10 @@ class BusquedaController
     }
 
     //La distancia de la unidad más cercana de un grupo (de las que tienen punto cargado), o null si ninguna lo tiene
-    private function distanciaGrupal(array $cerca, array $unidadIds): ?int
+    private function distanciaGrupal(array $cerca, array $unidades): ?int
     {
-        $marcas = implode(',', array_fill(0, count($unidadIds), '?'));
-        $consulta = Conexion::obtener()->prepare("SELECT latitud, longitud FROM unidades WHERE latitud IS NOT NULL AND id IN ($marcas)");
-        $consulta->execute(array_values($unidadIds));
-        $distancias = array_map(fn (array $u) => $this->distancia($cerca, $u), $consulta->fetchAll());
+        $conPunto = array_filter($unidades, fn (array $u) => $u['latitud'] !== null);
+        $distancias = array_map(fn (array $u) => $this->distancia($cerca, $u), $conPunto);
         return $distancias === [] ? null : min($distancias);
     }
 }
