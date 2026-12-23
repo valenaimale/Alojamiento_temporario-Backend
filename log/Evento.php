@@ -40,6 +40,7 @@ class Evento
         'reserva.no_show'                     => 'El huésped no se presentó',
         'reserva.finalizada_sola'             => 'Estadía cerrada sola (nadie registró el egreso)',
         'reserva.recordatorio_saldo'          => 'Recordatorio para pagar el saldo',
+        'reserva.excepcion_dada'              => 'El propietario devolvió parte de lo retenido',
         'devolucion.enviada'                  => 'Devolución enviada',
         'devolucion.demorada'                 => 'Devolución demorada (se reintenta sola)',
         'devolucion.confirmada'               => 'Devolución confirmada',

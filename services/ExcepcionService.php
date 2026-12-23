@@ -6,6 +6,8 @@ use App\Database\Conexion;
 use App\Exceptions\ErrorDeNegocio;
 use App\Mail\AvisoPagoMail;
 use App\Mail\NoShowMail;
+use App\Log\Evento;
+use App\Repository\PagoRepository;
 use App\Repository\ReservaRepository;
 use App\Validacion\Liquidacion;
 use App\Validacion\VencimientoReserva;
@@ -86,8 +88,13 @@ class ExcepcionService
                     . ': es lo que te toca a vos de lo retenido (el administrador y la plataforma cobran su comisión)', 422);
             }
             ReservaRepository::anotarExcepcion($reservaId, $monto, VencimientoReserva::ahora());
-            return $reserva;
+            //el aviso dice el total devuelto: lo de la política (ya devuelto al cancelar) más esta excepción
+            $devueltoAntes = PagoRepository::devueltoAlHuesped($reservaId);
+            Evento::registrar('reserva.excepcion_dada', ['reserva_id' => $reservaId, 'usuario_id' => (int) $reserva['huesped_id']],
+                ['excepcion' => $monto, 'devuelto_antes' => $devueltoAntes]);
+            return [$reserva, $devueltoAntes];
         });
+        [$reserva, $devueltoAntes] = $reserva;
 
         //ya no hay que esperar las 48 hs: se liquida ahora (si la devolución ya se confirmó) y el cron la paga
         Liquidacion::generar($reservaId);
@@ -96,7 +103,7 @@ class ExcepcionService
         if ($reserva['estado'] === 'no_show') {
             NoShowMail::excepcionAlHuesped($huesped, $reserva['unidad_nombre'], $monto);
         } else {
-            AvisoPagoMail::excepcionAlHuesped($huesped, $reserva['unidad_nombre'], $monto);
+            AvisoPagoMail::excepcionAlHuesped($huesped, $reserva['unidad_nombre'], $monto, $devueltoAntes);
         }
         return 'Listo: le devolvemos $' . number_format((float) $monto, 2, ',', '.')
             . ' al huésped. Le llega en los próximos minutos, junto con tu liquidación';

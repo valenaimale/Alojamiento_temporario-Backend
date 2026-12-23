@@ -18,6 +18,7 @@
 use App\Log\Evento;
 use App\Database\Conexion;
 use App\Log\Log;
+use App\Mail\AvisoPagoMail;
 use App\Validacion\Firmadores;
 use App\Validacion\VencimientoReserva;
 
@@ -36,9 +37,23 @@ if ((int) $pdo->query("SELECT GET_LOCK('reintentar_devoluciones', 0)")->fetchCol
 
 $firmador = Firmadores::configurado();
 
+//Le avisa por mail al huésped que ya le llegó la devolución de la reserva $reservaId (la campanita sale del evento
+//devolucion.confirmada). Nunca corta el script: AvisoPagoMail deja el error en el log.
+$avisarLlegada = function (int $reservaId, string $montoPesos) use ($pdo): void {
+    $consulta = $pdo->prepare(
+        'SELECT h.id, h.nombre, h.mail, u.nombre AS unidad FROM reservas r
+         JOIN usuarios h ON h.id = r.huesped_id JOIN unidades u ON u.id = r.unidad_id WHERE r.id = ?'
+    );
+    $consulta->execute([$reservaId]);
+    $fila = $consulta->fetch();
+    if ($fila !== false) {
+        AvisoPagoMail::devolucionConfirmada($fila, $fila['unidad'], $montoPesos);
+    }
+};
+
 //1. Las que ya salieron: ¿se confirmaron?
 $enCamino = $pdo->prepare(
-    "SELECT id, reserva_id, tx_hash FROM pagos
+    "SELECT id, reserva_id, tx_hash, monto_pesos FROM pagos
      WHERE tipo = 'devolucion' AND estado = 'pendiente' AND tx_hash IS NOT NULL AND red = ?
        AND creado_en < UTC_TIMESTAMP() - INTERVAL 5 MINUTE
      ORDER BY id"
@@ -53,7 +68,9 @@ foreach ($enCamino->fetchAll() as $pago) {
     }
     if ($estado === true) {
         $pdo->prepare("UPDATE pagos SET estado = 'confirmado', confirmado_en = ? WHERE id = ?")->execute([VencimientoReserva::ahora(), $pago['id']]);
-        Evento::registrar('devolucion.confirmada', ['reserva_id' => (int) $pago['reserva_id']], ['tx_hash' => $pago['tx_hash']]);
+        Evento::registrar('devolucion.confirmada', ['reserva_id' => (int) $pago['reserva_id']],
+            ['monto_pesos' => $pago['monto_pesos'], 'tx_hash' => $pago['tx_hash']]);
+        $avisarLlegada((int) $pago['reserva_id'], $pago['monto_pesos']);
         echo "Reserva {$pago['reserva_id']}: la devolución {$pago['tx_hash']} se confirmó.\n";
     } elseif ($estado === false) {
         $pdo->prepare('UPDATE pagos SET tx_hash = NULL WHERE id = ?')->execute([$pago['id']]);
@@ -87,6 +104,9 @@ foreach ($pendientes as $pago) {
         ]);
         Evento::registrar($envio->confirmada ? 'devolucion.confirmada' : 'devolucion.enviada', ['reserva_id' => (int) $pago['reserva_id']],
             ['monto_pesos' => $pago['monto_pesos'], 'tx_hash' => strtolower($envio->txHash), 'reintento' => true]);
+        if ($envio->confirmada) {
+            $avisarLlegada((int) $pago['reserva_id'], $pago['monto_pesos']);
+        }
         echo "Reserva {$pago['reserva_id']}: devolución de \${$pago['monto_pesos']} mandada ({$envio->txHash}).\n";
     } catch (\Throwable $e) {
         $fallidas++;

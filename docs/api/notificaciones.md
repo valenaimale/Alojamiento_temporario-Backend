@@ -7,6 +7,7 @@ Avisos para cada usuario dentro de la app: una reserva nueva, una cancelación (
 De los **eventos** del negocio ([actividad.md](actividad.md)). Cada vez que se anota un evento, `App\Validacion\Notificaciones::porEvento` decide a quién le interesa y qué decirle:
 
 - **A quien hizo la acción no se le avisa:** ya lo vio en pantalla. Si el huésped cancela, le llega al propietario; si la cancela el sistema por saldo vencido, les llega a los dos.
+- **Excepción: la plata del huésped.** Su propia cancelación ("Cancelaste tu reserva…", con cuánto se retiene y cuánto se devuelve) y la devolución confirmada le llegan siempre, aunque las haya provocado él, igual que el mail.
 - **Misma transacción que el evento:** si la operación se vuelve atrás, no queda ningún aviso.
 - **El texto se guarda hecho:** dice lo que pasó aunque la reserva cambie después.
 - Si las notificaciones fallan, el evento y la operación siguen igual (queda un aviso en los logs).
@@ -15,14 +16,15 @@ De los **eventos** del negocio ([actividad.md](actividad.md)). Cada vez que se a
 |---|---|---|
 | Seña pagada | — (lo hizo él) | "Nueva reserva en …" |
 | Saldo pagado, extensión, cambio de fechas | — | Sí |
-| Cancelada (por el huésped o el propietario) | Si no la canceló él, con el motivo y la devolución | Si no la canceló él |
+| Cancelada (por el huésped o el propietario) | Siempre: "Cancelaste tu reserva…" (retención y devolución) o, si la canceló el propietario, con el motivo | Si no la canceló él |
 | **Cancelada por saldo vencido** | "Cancelamos tu reserva…" y cuánto se le devuelve | Sí |
 | Vencida sin seña | Sí | — |
 | No-show | Sí | Sí |
 | Recordatorio del saldo | "Pagá el saldo… tenés hasta el …" | — |
-| Devolución confirmada / demorada | Sí | — |
+| Devolución confirmada / demorada | Sí (la confirmada, también si canceló él) | — |
+| Excepción del propietario (`reserva.excepcion_dada`) | "El propietario te devuelve $ X más…" con el **total** devuelto (política + excepción) | — |
 | Liquidación generada | — | Propietario |
-| Liquidación pagada | — | Propietario (liquidación) y administrador (comisión) |
+| Liquidación pagada | Si tenía una excepción: "Te devolvimos $ X más" (ya le llegó) | Propietario (liquidación) y administrador (comisión) |
 | Sincronización con conflictos | — | Propietario |
 
 `enlace` es la pantalla del front, desde `vistas/`: el huésped va a `reservas/mis-reservas.html`; el propietario y el administrador, a las reservas de la unidad (`unidades/disponibilidad-unidad.html?id=…`) o a sus liquidaciones.

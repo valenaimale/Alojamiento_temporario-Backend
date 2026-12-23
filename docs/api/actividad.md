@@ -42,6 +42,7 @@ Evento::registrar('reserva.cancelada', ['reserva_id' => 47, 'usuario_id' => 12],
 | `reserva.cancelada` | La cancela el huésped o el propietario (`detalle.por`) | Quien la canceló |
 | `reserva.cancelada_por_saldo_vencido` | Cancelación automática por no pagar el saldo | **Sistema** |
 | `reserva.no_show` | El huésped no se presentó | Sistema |
+| `reserva.excepcion_dada` | El propietario devuelve parte de lo retenido (`detalle.excepcion`, `detalle.devuelto_antes`) | El propietario |
 | `devolucion.enviada` / `devolucion.confirmada` | La devolución salió / se confirmó en la red | Quien canceló, o sistema (reintento) |
 | `devolucion.demorada` | La red falló: la reintenta la tarea frecuente | Quien canceló |
 | `liquidacion.generada` / `liquidacion.pagada` | Liquidación de una estadía | El backoffice o sistema (cron) |

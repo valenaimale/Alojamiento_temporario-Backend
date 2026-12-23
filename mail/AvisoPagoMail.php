@@ -115,9 +115,11 @@ class AvisoPagoMail
         if (bccomp($devolucion, '0', 2) <= 0) {
             $texto .= 'Según la política de cancelación que aceptaste, no corresponde devolución.';
         } else {
+            //si la devolución ya se confirmó, se dice que ya está hecha; si no, se avisa con otro mail cuando llegue
             $texto .= 'Según la política de cancelación que aceptaste, se retienen ' . self::pesos($retencion)
-                . ' y te devolvemos ' . self::pesos($devolucion) . ' a la billetera con la que pagaste.'
-                . ($enCamino ? ' La devolución está en proceso: puede tardar un poco en llegarte.' : '');
+                . ($enCamino
+                    ? ' y te devolvemos ' . self::pesos($devolucion) . ' a la billetera con la que pagaste. La devolución está en proceso: te avisamos cuando te llegue.'
+                    : ' y ya te devolvimos ' . self::pesos($devolucion) . ' a la billetera con la que pagaste.');
         }
         self::avisar($huesped, $asunto, $texto);
     }
@@ -147,21 +149,38 @@ class AvisoPagoMail
     {
         $texto = "El propietario de $unidad canceló tu reserva del " . self::dia($ingreso) . ' al ' . self::dia($egreso) . ". Motivo: $motivo. ";
         $texto .= bccomp($devolucion, '0', 2) > 0
-            ? 'Te devolvemos todo lo que pagaste, ' . self::pesos($devolucion) . ', a la billetera con la que pagaste.'
-                . ($enCamino ? ' La devolución está en proceso: puede tardar un poco en llegarte.' : '')
+            ? ($enCamino
+                ? 'Te devolvemos todo lo que pagaste, ' . self::pesos($devolucion) . ', a la billetera con la que pagaste. La devolución está en proceso: te avisamos cuando te llegue.'
+                : 'Ya te devolvimos todo lo que pagaste, ' . self::pesos($devolucion) . ', a la billetera con la que pagaste.')
             : 'Todavía no habías pagado nada, así que no hay nada que devolverte.';
         self::avisar($huesped, "El propietario canceló tu reserva en $unidad", $texto . ' Lamentamos las molestias.');
     }
 
-    //"Te devolvemos $X más por tu reserva cancelada en Cabaña del Mar" (decisión #64): la excepción del propietario.
-    //Le llega con la liquidación de la reserva, en los próximos minutos.
-    public static function excepcionAlHuesped(array $huesped, string $unidad, string $monto): void
+    //"En total te devolvemos $X por tu reserva cancelada en Cabaña del Mar" (decisión #64): la excepción del propietario.
+    //Dice el total (lo devuelto al cancelar, $devueltoAntes, más la excepción $monto) y de dónde sale cada parte.
+    //Lo del propietario le llega con la liquidación de la reserva, en los próximos minutos.
+    public static function excepcionAlHuesped(array $huesped, string $unidad, string $monto, string $devueltoAntes = '0'): void
+    {
+        $total = bcadd($devueltoAntes, $monto, 2);
+        $texto = bccomp($devueltoAntes, '0', 2) > 0
+            ? 'Al cancelar ya te devolvimos ' . self::pesos($devueltoAntes) . ', según la política de cancelación. Además, el propietario de '
+                . "$unidad decidió devolverte " . self::pesos($monto) . ' de lo que se había retenido. En total te devolvemos ' . self::pesos($total) . '.'
+            : "El propietario de $unidad decidió devolverte " . self::pesos($monto) . ' de lo que se había retenido por tu cancelación.';
+        self::avisar(
+            $huesped,
+            'En total te devolvemos ' . self::pesos($total) . " por tu reserva cancelada en $unidad",
+            $texto . ' Los ' . self::pesos($monto) . ' del propietario te llegan a la billetera con la que pagaste en los próximos minutos.'
+        );
+    }
+
+    //"Ya te devolvimos $X por tu reserva cancelada en Cabaña del Mar": la devolución que quedó en proceso al cancelar
+    //(la red no la confirmó en el momento) ya llegó. La manda scripts/reintentar-devoluciones.php.
+    public static function devolucionConfirmada(array $huesped, string $unidad, string $monto): void
     {
         self::avisar(
             $huesped,
-            "Te devolvemos " . self::pesos($monto) . " más por tu reserva cancelada en $unidad",
-            "El propietario de $unidad decidió devolverte " . self::pesos($monto) . ' de lo que se había retenido por tu cancelación.'
-                . ' Te llega a la billetera con la que pagaste en los próximos minutos.'
+            'Ya te devolvimos ' . self::pesos($monto) . " por tu reserva cancelada en $unidad",
+            'La devolución de ' . self::pesos($monto) . " por tu reserva cancelada en $unidad ya llegó a la billetera con la que pagaste."
         );
     }
 

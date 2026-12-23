@@ -105,7 +105,8 @@ final class NotificacionesTest extends CasoDeIntegracion
         $this->assertSame(['notificaciones' => [], 'sin_leer' => 0], $this->campanita($huesped));
     }
 
-    //Si el huésped cancela, le avisa al propietario quién la canceló; al huésped no
+    //Si el huésped cancela, le avisa al propietario quién la canceló. Al huésped también le llegan su cancelación y la
+    //devolución (aunque lo haya hecho él: es su plata y le queda anotado, igual que en el mail)
     public function testLaCancelacionDelHuespedLeAvisaAlPropietario(): void
     {
         [$huesped] = $this->huesped();
@@ -116,7 +117,10 @@ final class NotificacionesTest extends CasoDeIntegracion
         $propietario = $this->campanita($this->iniciarSesion($this->propietario['mail']));
         $this->assertSame(['Se canceló una reserva en Casa Campanita', $this->fechas(50) . ' La canceló el huésped. Esas noches quedaron libres.'],
             [$propietario['notificaciones'][0]['titulo'], $propietario['notificaciones'][0]['mensaje']]);
-        $this->assertSame(0, $this->campanita($huesped)['sin_leer']);
+        $delHuesped = $this->campanita($huesped)['notificaciones'];
+        $this->assertSame(['Te devolvimos $ 29.400,00', 'Cancelaste tu reserva en Casa Campanita'], array_column($delHuesped, 'titulo'));
+        $this->assertSame($this->fechas(50) . ' Según la política de cancelación se retienen $ 12.600,00. Te devolvemos $ 29.400,00.', $delHuesped[1]['mensaje']);
+        $this->assertSame('La devolución de tu reserva cancelada en Casa Campanita ya está en tu billetera.', $delHuesped[0]['mensaje']);
     }
 
     //La cancelación automática por saldo vencido la hace el sistema: les avisa a todos, y al huésped cuánto le devuelven

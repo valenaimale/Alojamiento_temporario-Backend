@@ -57,6 +57,17 @@ class PagoRepository
         return (int) $pdo->lastInsertId();
     }
 
+    //Cuánto se le devolvió (o se le está devolviendo) al huésped al cancelar: las devoluciones de la reserva que no
+    //fallaron, en pesos ("8000.00"; "0.00" si no hubo). No incluye la excepción del propietario, que sale aparte.
+    public static function devueltoAlHuesped(int $reservaId): string
+    {
+        $consulta = Conexion::obtener()->prepare(
+            "SELECT COALESCE(SUM(monto_pesos), 0) FROM pagos WHERE reserva_id = ? AND tipo = 'devolucion' AND estado <> 'fallido'"
+        );
+        $consulta->execute([$reservaId]);
+        return bcadd((string) $consulta->fetchColumn(), '0', 2);
+    }
+
     //Anota la transacción con la que salió una devolución: confirmada (con el momento) o todavía pendiente
     public static function anotarEnvio(int $pagoId, string $txHash, bool $confirmada, string $ahora): void
     {
