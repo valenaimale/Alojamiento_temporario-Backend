@@ -68,8 +68,18 @@ class UnidadGrupal
     //(si deja de administrar una, sale sola del grupo). Cada una con lo que hace falta para buscarla y mostrarla.
     public static function vigentes(int $grupalId): array
     {
+        return self::vigentesDeVarias([$grupalId])[$grupalId];
+    }
+
+    //Lo mismo para muchas grupales, en una sola consulta: [grupal_id => [unidades], ...] (vacío si no le queda ninguna)
+    public static function vigentesDeVarias(array $grupalIds): array
+    {
+        if ($grupalIds === []) {
+            return [];
+        }
+        $marcas = implode(',', array_fill(0, count($grupalIds), '?'));
         $consulta = Conexion::obtener()->prepare(
-            "SELECT u.id, u.nombre, u.capacidad, u.estado_publicacion, u.disponible, u.localidad_id,
+            "SELECT g.id AS grupal_id, u.id, u.nombre, u.capacidad, u.estado_publicacion, u.disponible, u.localidad_id,
                     u.latitud, u.longitud, u.barrio, u.metros_playa, u.metros_centro,
                     p.nombre AS propietario,
                     (SELECT f.url FROM fotos_unidad f WHERE f.unidad_id = u.id AND f.orden = 0) AS foto_principal
@@ -78,11 +88,17 @@ class UnidadGrupal
              JOIN unidades u ON u.id = gu.unidad_id
              JOIN administraciones a ON a.unidad_id = u.id AND a.administrador_id = g.administrador_id
              JOIN usuarios p ON p.id = u.propietario_id
-             WHERE g.id = ?
+             WHERE g.id IN ($marcas)
              ORDER BY u.nombre, u.id"
         );
-        $consulta->execute([$grupalId]);
-        return $consulta->fetchAll();
+        $consulta->execute(array_values($grupalIds));
+        $unidades = array_fill_keys($grupalIds, []);
+        foreach ($consulta->fetchAll() as $unidad) {
+            $grupalId = $unidad['grupal_id'];
+            unset($unidad['grupal_id']);
+            $unidades[$grupalId][] = $unidad;
+        }
+        return $unidades;
     }
 
     //La grupal armada para esas fechas y esas personas, o null si no corresponde mostrarla (ver arriba).
@@ -90,12 +106,26 @@ class UnidadGrupal
     //Solo cuentan las unidades publicadas y disponibles (las mismas que puede reservar un huésped).
     public static function armar(int $grupalId, \DateTimeImmutable $ingreso, \DateTimeImmutable $egreso, int $personas): ?array
     {
+        $unidades = self::vigentes($grupalId);
+        $estadias = [];
+        foreach (self::reservables($unidades) as $unidad) {
+            $estadias[$unidad['id']] = Estadia::calcular((int) $unidad['id'], $ingreso, $egreso);
+        }
+        return self::combinar($unidades, $estadias, $personas);
+    }
+
+    //De las unidades de una grupal, las publicadas y disponibles
+    public static function reservables(array $unidades): array
+    {
+        return array_filter($unidades, fn ($u) => $u['estado_publicacion'] === 'publicada' && $u['disponible']);
+    }
+
+    //La grupal armada (ver armar) con las unidades y las estadías ya calculadas: [unidad_id => estadía, ...]
+    public static function combinar(array $unidades, array $estadias, int $personas): ?array
+    {
         $libres = [];
-        foreach (self::vigentes($grupalId) as $unidad) {
-            if ($unidad['estado_publicacion'] !== 'publicada' || !$unidad['disponible']) {
-                continue;
-            }
-            $estadia = Estadia::calcular((int) $unidad['id'], $ingreso, $egreso);
+        foreach (self::reservables($unidades) as $unidad) {
+            $estadia = $estadias[$unidad['id']];
             if (!$estadia['disponible']) {
                 continue;//ocupada, sin precio o sin el mínimo de noches de su temporada: queda afuera del grupo
             }

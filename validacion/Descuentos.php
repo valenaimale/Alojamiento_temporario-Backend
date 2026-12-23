@@ -28,6 +28,23 @@ class Descuentos
         return $porcentaje === false ? '0.00' : $porcentaje;//PDO devuelve el decimal como texto ("10.00")
     }
 
+    //Lo mismo para muchas unidades, en una sola consulta: [unidad_id => "10.00", ...]. Las que no alcanzan ninguno no están.
+    public static function porcentajes(array $unidadIds, int $noches): array
+    {
+        if ($unidadIds === []) {
+            return [];
+        }
+        $marcas = implode(',', array_fill(0, count($unidadIds), '?'));
+        //de menos a más noches: con la misma unidad repetida, queda el escalón más alto
+        $consulta = Conexion::obtener()->prepare(
+            "SELECT unidad_id, porcentaje FROM descuentos_estadia
+             WHERE unidad_id IN ($marcas) AND noches_minimas <= ?
+             ORDER BY noches_minimas"
+        );
+        $consulta->execute([...array_values($unidadIds), $noches]);
+        return array_column($consulta->fetchAll(), 'porcentaje', 'unidad_id');
+    }
+
     //Los escalones de una unidad, de menos a más noches: [['noches_minimas' => 10, 'porcentaje' => '10.00'], ...]
     public static function deLaUnidad(int $unidadId): array
     {
